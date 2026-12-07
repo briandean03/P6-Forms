@@ -5100,6 +5100,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
                 : Math.max(0, Math.min(100, percent ?? 0))
               return <div key={kind} className="a3m-trade-line" data-series={kind}>
                 <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
+                  {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
                 </i>
               </div>
             })}

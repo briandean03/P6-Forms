@@ -355,7 +355,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tradeTrack = sheet.querySelector('.a3m-trade-line i')?.getBoundingClientRect()
     if (tradeTrack && tradeCard && tradeTrack.width / tradeCard.width < 0.36) problems.push('trade progress bars too narrow')
     const tradeLegend = sheet.querySelector('.a3m-trades .a3m-legend')
-    if (tradeLegend?.textContent?.includes('Data date') || sheet.querySelector('.a3m-trade-dd')) problems.push('trade chart shows a data-date indicator')
+    if (tradeLegend?.textContent?.includes('Data date')) problems.push('trade legend shows a data-date label')
+    if (!sheet.querySelector('.a3m-trade-dd')) problems.push('trade bars are missing the reference line')
     const firstTrade = sheet.querySelector('.a3m-trade-row')
     const tradeDates = [...(firstTrade?.querySelectorAll('.a3m-trade-dates') ?? [])].map(date => date.textContent)
     const dateHeadings = [...sheet.querySelectorAll('.a3m-trade-head .a3m-trade-start, .a3m-trade-head .a3m-trade-finish')]

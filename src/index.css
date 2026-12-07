@@ -935,6 +935,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trade-line { display: grid; height: 9px; align-items: center; }
 .a3m-trade-line i { position: relative; display: block; height: 6px; background: #ece9f4; border-radius: 999px; }
 .a3m-trade-line b { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+.a3m-trade-dd { position: absolute; top: -1px; bottom: -1px; width: 1px; background: #24252d; }
 .a3m-trade-dates { font-size: 9px; line-height: 1.15; text-align: center; color: #39364b; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .a3m-trade-pct { font-size: 8.5px; line-height: 9px; text-align: right; color: #66569a; white-space: nowrap; }
 .a3m-trade-pct[data-series="actual"] { color: #3b7d5f; font-weight: 700; }
