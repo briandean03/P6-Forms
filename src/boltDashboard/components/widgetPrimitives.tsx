@@ -203,6 +203,7 @@ export function DataTable({
   percentColor,
   printMatrix = false,
   matrixBand = false,
+  blankUnassignedStatus = false,
 }: {
   theme: ThemeTokens;
   columns: TableColumn[];
@@ -215,6 +216,7 @@ export function DataTable({
   percentColor?: string;
   printMatrix?: boolean;
   matrixBand?: boolean;
+  blankUnassignedStatus?: boolean;
 }) {
   if (!rows.length) {
     return (
@@ -332,6 +334,7 @@ export function DataTable({
               {columns.map((col) => {
                 const raw = row[col.key];
                 const isStatusKey = col.key === "status" || col.key.endsWith("_status") || col.key === "exception_severity";
+                const blankStatus = blankUnassignedStatus && isStatusKey && typeof raw === "string" && raw.trim().toUpperCase() === "UNASSIGNED";
                 const statusVal =
                   isStatusKey && typeof raw === "string" ? raw : typeof raw === "string" && ["high", "critical", "medium", "low"].includes(raw.toLowerCase()) ? raw : null;
                 const isDate = col.data_type === "date" || (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}/.test(raw));
@@ -361,7 +364,7 @@ export function DataTable({
                       fontWeight: actualized || isPercent ? 600 : undefined,
                     }}
                   >
-                    {statusVal && typeof statusVal === "string" ? (
+                    {blankStatus ? null : statusVal && typeof statusVal === "string" ? (
                       <StatusBadge theme={theme} status={statusVal} />
                     ) : (
                       formatCellValue(raw, col.data_type)

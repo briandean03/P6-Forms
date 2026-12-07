@@ -6,7 +6,7 @@ const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-0000000000
 const url = `/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`
 const structures = [56, 55].map(week => ({
   is_approved: true, created_at: '2026-11-27T04:00:00Z', id: week, structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week, data_date: week === 56 ? '2026-10-12' : '2026-10-05', dashboard_title: `Construction intelligence week ${week}`, structure_version: '1', design_id: `d${week}`,
-  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
+  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
 }))
 
 for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt dashboard: ${mode}`, async ({ page }, testInfo) => {
@@ -95,9 +95,20 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         widgets.push({ widget_id: 'WGT-007', widget_type: 'narrative_summary', widget_title: 'Weekly narrative', content: {
           sections: [{ title: 'Achievements', bullets: [{ activity: `Concrete pour week ${week}`, verified_achievement: 'Completed slab pour' }] }],
         } } as typeof widgets[number])
-        widgets.push({ widget_id: 'WGT-021', widget_type: 'exception_table', widget_title: 'Key risks', content: {
+        if (week === 56) widgets.push({ widget_id: 'WGT-021', widget_type: 'exception_table', widget_title: 'Key risks', content: {
           columns: [{ key: 'activity_name' }, { key: 'exception_type' }, { key: 'exception_severity' }],
           rows: [{ activity_id: 'A1', activity_name: 'Cladding procurement', description: 'Deviation 12.2045%', exception_type: 'Late delivery', exception_severity: 'high' }],
+        } } as typeof widgets[number])
+        else widgets.push({ widget_id: 'WGT-021', widget_type: 'kpi_group', widget_title: 'Engineering Submission Summary', content: {
+          metrics: [
+            { key: 'total_transmittals', label: 'Total Transmittals', value: 12, phase_code: 'EN', phase_name: 'Engineering' },
+            { key: 'submitted', label: 'Submitted', value: 8, phase_code: 'EN', phase_name: 'Engineering' },
+            { key: 'submitted', label: 'Submitted', value: 4, phase_code: 'CN', phase_name: 'Construction' },
+          ],
+        } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-030', widget_type: 'exception_table', widget_title: 'QA/QC Open Exceptions', content: {
+          columns: [{ key: 'doc_ref', label: 'Document Reference' }, { key: 'status', label: 'Status' }],
+          rows: [{ doc_ref: 'DOC-01', status: 'UNASSIGNED' }, { doc_ref: 'DOC-02', status: 'Open' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-032', widget_type: 'grouped_bar_chart', widget_title: 'Manpower comparison', content: {
           data: [{ resource_name: 'Steel fixers', planned_manpower: 25, actual_manpower: 20 }],
@@ -119,12 +130,12 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
           data: [{ row_id: 'ST', trade_code: 'ST', trade_label: 'Structural Works', planned_start: '2026-01-01', planned_finish: '2026-12-31' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-018', widget_type: 'lookahead_table', widget_title: 'Lookahead width check', content: {
-          columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'activity_name', label: 'Activity Name' }],
-          rows: [{ activity_id: 'A1', activity_name: 'Upcoming work' }],
+          columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'area_type', label: 'Area Type' }, { key: 'activity_name', label: 'Activity Name' }],
+          rows: [{ activity_id: 'A1', activity_name: 'Upcoming work', level: 'L03', area_type: 'Podium' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-020', widget_type: 'data_table', widget_title: 'Trade progress by level', content: {
           columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'level:L1', label: 'Level 1', data_type: 'percentage', value_source: 'progress_by_level', level_code: 'L1' }],
-          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45 }, L2: { planned_percent: 0, actual_percent: 0 } } }],
+          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'Tower', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45 }, L2: { planned_percent: 0, actual_percent: 0 } } }],
         } } as typeof widgets[number])
         for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
         for (const id of ['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
@@ -170,6 +181,23 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.getByText('Widgets without a matching section:', { exact: false })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Weekly narrative' })).toContainText(`Concrete pour week 56`)
     await expect(page.getByRole('region', { name: 'Key risks' })).toContainText('Cladding procurement')
+    const exceptions = page.getByRole('region', { name: 'QA/QC Open Exceptions' })
+    await expect(exceptions.getByRole('row').filter({ hasText: 'DOC-01' }).getByRole('cell').nth(1)).toHaveText('')
+    await expect(exceptions.getByRole('row').filter({ hasText: 'DOC-02' }).getByRole('cell').nth(1)).toHaveText('Open')
+    const lookahead = page.getByRole('region', { name: 'Lookahead width check' })
+    await expect(lookahead.getByRole('columnheader')).toHaveText(['Activity ID', 'Activity Name', 'Level', 'Area Type'])
+    await expect(lookahead.getByRole('row').filter({ hasText: 'Upcoming work' }).getByRole('cell')).toHaveText(['A1', 'Upcoming work', 'L03', 'Podium'])
+    const tradeMatrix = page.getByRole('region', { name: 'Trade progress by level' })
+    await expect(tradeMatrix.getByRole('columnheader', { name: 'Area Type', exact: true })).toHaveCount(1)
+    const blockwork = tradeMatrix.getByRole('row').filter({ hasText: 'Install blockwork' })
+    await expect(blockwork).toContainText('45.0%')
+    await expect(blockwork.getByRole('cell', { name: 'Tower', exact: true })).toBeVisible()
+    await tradeMatrix.getByRole('button', { name: 'Planned %', exact: true }).click()
+    await expect(blockwork).toContainText('60.0%')
+    await expect(blockwork.getByRole('cell', { name: 'Tower', exact: true })).toBeVisible()
+    await tradeMatrix.getByRole('button', { name: 'Actual %', exact: true }).click()
+    await expect(blockwork).toContainText('45.0%')
+
     await expect(page.getByRole('img', { name: 'Steel fixers: planned 25, actual 20' })).toBeVisible()
     const manpowerTrend = page.getByRole('region', { name: 'Manpower Trend', exact: true })
     await expect(manpowerTrend.locator('svg[viewBox]').first()).toBeVisible()
@@ -279,6 +307,18 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(selection.getByRole('button', { name: 'Plumbing', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('heading', { name: 'Construction Intelligence Dashboard' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Executive overview 55' })).toBeVisible()
+    const submissions = page.getByRole('region', { name: 'Engineering Submission Summary' })
+    const engineering = submissions.getByRole('region', { name: 'Engineering', exact: true })
+    const construction = submissions.getByRole('region', { name: 'Construction', exact: true })
+    await expect(engineering.getByText('12', { exact: true })).toBeVisible()
+    await expect(engineering.getByText('8', { exact: true })).toBeVisible()
+    await expect(construction.getByText('4', { exact: true })).toBeVisible()
+    const cardColor = async (group: typeof engineering, label: string) =>
+      group.getByText(label, { exact: true }).evaluate(el => getComputedStyle(el.parentElement!).backgroundColor)
+    const engineeringColor = await cardColor(engineering, 'Submitted')
+    expect(await cardColor(engineering, 'Total Transmittals')).toBe(engineeringColor)
+    expect(await cardColor(construction, 'Submitted')).not.toBe(engineeringColor)
+
     await expect(page.getByRole('heading', { name: 'Executive overview 56' })).toHaveCount(0)
     await expect(page.locator('.bolt-dashboard')).toHaveCSS('--dt-primary', '#087F5B')
     for (const id of ['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037']) await expect(page.getByRole('region', { name: `Hidden ${id}` })).toHaveCount(0)

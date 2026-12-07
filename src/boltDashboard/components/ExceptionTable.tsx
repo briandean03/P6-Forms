@@ -10,7 +10,7 @@ type Rec = Record<string, any>;
 // severity or status column renders as a badge. WGT-021 (Key Risks & Areas of
 // Concern) carries only long prose, so it renders as readable stacked cards
 // instead of a table.
-export function ExceptionTable({ theme, ast }: { theme: ThemeTokens; ast: WidgetAst }) {
+export function ExceptionTable({ theme, ast, blankUnassignedStatus }: { theme: ThemeTokens; ast: WidgetAst; blankUnassignedStatus?: boolean }) {
   const content = (ast.content ?? {}) as Rec;
   const rows = Array.isArray(content.rows) ? (content.rows as Rec[]) : [];
   const columnDefs = Array.isArray(content.columns) ? (content.columns as Rec[]) : [];
@@ -77,6 +77,7 @@ export function ExceptionTable({ theme, ast }: { theme: ThemeTokens; ast: Widget
       theme={theme}
       columns={columns}
       rows={rows as Record<string, unknown>[]}
+      blankUnassignedStatus={blankUnassignedStatus}
       maxHeight={420}
     />
   );

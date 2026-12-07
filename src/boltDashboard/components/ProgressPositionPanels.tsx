@@ -183,14 +183,14 @@ export function PositionWidget({ theme, ast, widgetId, title, widgetType, dataSt
 
 // WGT-021 — submission KPIs in the WGT-002 card style. The total-transmittal
 // card spans wider; the per-status cards (A/B/C/D/UR) sit in a narrower row.
-function SubmissionsKpiCard({ theme, kpi, emphasized = false }: { theme: ThemeTokens; kpi: Rec; emphasized?: boolean }) {
+function SubmissionsKpiCard({ theme, kpi, phaseFill, emphasized = false }: { theme: ThemeTokens; kpi: Rec; phaseFill?: string; emphasized?: boolean }) {
   const previous = typeof kpi.comparison_value === "number" ? kpi.comparison_display_value ?? formatCellValue(kpi.comparison_value, kpi.data_type) : null;
   const variance = kpi.variance_display_value ?? (typeof kpi.variance === "number" ? `${kpi.variance.toFixed(2)} ${kpi.variance_unit ?? ""}`.trim() : null);
   return (
     <div
       className="flex min-w-0 flex-col gap-3 overflow-hidden p-5"
       style={{
-        background: cardFill(theme, String(kpi.key), kpi.status, kpi.semantic_series),
+        background: phaseFill ?? cardFill(theme, String(kpi.key), kpi.status, kpi.semantic_series),
         border: `1px solid ${theme.colors.subtle_border ?? "#D9D6E8"}`,
         borderRadius: radius(theme, "kpi_card"),
         minHeight: emphasized ? 248 : 190,
@@ -228,24 +228,46 @@ function SubmissionsKpiCard({ theme, kpi, emphasized = false }: { theme: ThemeTo
 
 export function SubmissionsKpiPanel({ theme, ast }: { theme: ThemeTokens; ast: WidgetAst }) {
   const content = (ast.content ?? {}) as Rec;
-  const items = Array.isArray(content.items) ? (content.items as Rec[]) : Array.isArray(content.kpis) ? (content.kpis as Rec[]) : [];
+  const items = (content.items ?? content.kpis ?? content.metrics) as unknown;
+  const groups = new Map<string, { label: string; cards: Rec[] }>();
+  for (const kpi of Array.isArray(items) ? items as Rec[] : []) {
+    const phase = kpi.phase;
+    const label = String(kpi.phase_name ?? kpi.phase_label ?? phase?.name ?? phase?.label
+      ?? (typeof phase === "string" ? phase : kpi.phase_code ?? phase?.code ?? "")).trim();
+    const key = String(kpi.phase_code ?? phase?.code ?? label).trim().toUpperCase() || label.toUpperCase();
+    const group = groups.get(key) ?? { label, cards: [] };
+    group.cards.push(kpi);
+    groups.set(key, group);
+  }
+  const hasPhases = groups.size > 1 || !groups.has("");
   const isTransmittal = (k: Rec) => /transmittal/i.test(String(k.key ?? "")) || /total/i.test(String(k.label ?? ""));
-  const emphasized = items.filter(isTransmittal);
-  const statusCards = items.filter((k) => !isTransmittal(k));
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-        {emphasized.map((kpi) => <SubmissionsKpiCard key={String(kpi.key)} theme={theme} kpi={kpi} emphasized />)}
-      </div>
-      {statusCards.length > 0 && (
-        <div
-          className="grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-3"
-          style={{ gridTemplateColumns: `repeat(auto-fit, minmax(0, ${statusCards.length <= 5 ? "1fr" : "160px"}))` }}
-        >
-          {statusCards.map((kpi) => <SubmissionsKpiCard key={String(kpi.key)} theme={theme} kpi={kpi} />)}
-        </div>
-      )}
+      {[...groups].map(([phase, { label, cards }]) => {
+        const hue = [...phase].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0) % 360;
+        const phaseFill = phase ? `hsl(${hue} 65% 93%)` : undefined;
+        const emphasized = cards.filter(isTransmittal);
+        const statusCards = cards.filter(kpi => !isTransmittal(kpi));
+        return (
+          <section key={phase} aria-label={hasPhases ? label || "Phase not specified" : undefined} className="flex min-w-0 flex-col gap-4">
+            {hasPhases && <h3 className="text-[14px] font-semibold" style={{ color: theme.colors.text_primary }}>{label || "Phase not specified"}</h3>}
+            {emphasized.length > 0 && (
+              <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+                {emphasized.map((kpi, i) => <SubmissionsKpiCard key={`${String(kpi.key)}-${i}`} theme={theme} kpi={kpi} phaseFill={phaseFill} emphasized />)}
+              </div>
+            )}
+            {statusCards.length > 0 && (
+              <div
+                className="grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-3"
+                style={{ gridTemplateColumns: `repeat(auto-fit, minmax(0, ${statusCards.length <= 5 ? "1fr" : "160px"}))` }}
+              >
+                {statusCards.map((kpi, i) => <SubmissionsKpiCard key={`${String(kpi.key)}-${i}`} theme={theme} kpi={kpi} phaseFill={phaseFill} />)}
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

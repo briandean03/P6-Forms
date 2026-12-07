@@ -1839,7 +1839,7 @@ export function WidgetRenderer({
       break;
 
     case "exception_table":
-      body = <ExceptionTable theme={theme} ast={ast} />;
+      body = <ExceptionTable theme={theme} ast={ast} blankUnassignedStatus={widget.widget_id === "WGT-030"} />;
       break;
 
     case "data_table":
@@ -1865,6 +1865,7 @@ export function WidgetRenderer({
               const flatten = (r: Rec, i: number): Rec => {
                 const out: Rec = {
                   row_id: r.row_id,
+                  area_type: r.area_type,
                   serial_no: r.serial_no ?? i + 1,
                   activity_name:
                     r.row_status === "conflict" ? `⚠ ${String(r.activity_name ?? "")}` : String(r.activity_name ?? ""),
@@ -1937,17 +1938,24 @@ export function WidgetRenderer({
               Object.entries(c.totals as Rec).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v]),
             )
           : null;
+      let columns = wgt35Cols ?? columnsOf(c);
+      if (widget.widget_id === "WGT-018" || widget.widget_id === "WGT-020") {
+        const extraColumns = widget.widget_id === "WGT-018"
+          ? [{ key: "level", label: "Level" }, { key: "area_type", label: "Area Type" }]
+          : [{ key: "area_type", label: "Area Type" }];
+        columns = columns.filter(col => !extraColumns.some(extra => extra.key === col.key)
+          && (widget.widget_id !== "WGT-020" || col.key !== "trade_label"));
+        const activityIndex = columns.findIndex(col => col.key === "activity_name"
+          || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));
+        columns.splice(activityIndex < 0 ? columns.length : activityIndex + 1, 0, ...extraColumns);
+      }
       body = (
         <div>
           {wgt20Toggle}
           <DataTable
             theme={theme}
-            columns={
-              wgt35Cols ??
-              (widget.widget_id === "WGT-020"
-                ? columnsOf(c).filter((col) => col.key !== "trade_label")
-                : columnsOf(c))
-            }
+            columns={columns}
+            blankUnassignedStatus={widget.widget_id === "WGT-030"}
             printMatrix={widget.widget_id === "WGT-020"}
             rows={wgt20Rows ?? rowsOf(c)}
             totals={wgt35Totals ?? totals}
