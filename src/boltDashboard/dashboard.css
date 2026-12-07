@@ -257,3 +257,9 @@
   }
   .bolt-dashboard .bolt-matrix-table th { white-space: nowrap !important; }
 }
+
+
+/* The A3 sheet is a sibling of the online dashboard during Print Report. */
+@media print {
+  html.a3-printing .bolt-dashboard { display: none !important; }
+}

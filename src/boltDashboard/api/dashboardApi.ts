@@ -71,6 +71,7 @@ export interface ApprovedStructure {
   structure_version: string;
   design_id: string;
   structure_plan: StructurePlan;
+  a3_layout?: unknown;
 }
 
 export interface WidgetRow {

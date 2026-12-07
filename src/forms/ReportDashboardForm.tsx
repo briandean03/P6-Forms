@@ -1522,22 +1522,25 @@ function useA3PrintScale(enabled: boolean): void {
   }, [enabled])
 }
 
-async function printDashboard(): Promise<void> {
+async function printDashboard(signal?: AbortSignal): Promise<void> {
   const el = document.querySelector('.a3-page') as HTMLElement | null
   if (!el) return
   try {
     await document.fonts.ready
+    signal?.throwIfAborted()
     preparePrint(el)
     // ResizeObserver and React must settle at the print canvas width before
     // the browser snapshots Recharts' explicitly sized SVGs.
     await new Promise(resolve => setTimeout(resolve, 350))
+    signal?.throwIfAborted()
     preparePrint(el)
     await new Promise(resolve => setTimeout(resolve, 350))
     await Promise.all(Array.from(el.querySelectorAll('img')).map(image => image.decode().catch(() => undefined)))
+    signal?.throwIfAborted()
     fitRenderedPrint(el)
-    window.print()
+    await window.print()
   } finally {
-    cleanupPrint()
+    if (!signal?.aborted) cleanupPrint()
   }
 }
 
@@ -4800,7 +4803,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
 const A3_SHEET_W = 1587
 const A3_SHEET_H = 1123
 
-type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null }
+export type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null }
 
 const fmtDay = (value: string | Date | null | undefined) => {
   if (!value) return ''
@@ -5305,7 +5308,7 @@ function A3ScaledPreview({ children }: { children: React.ReactNode }) {
 }
 
 type A3PageProps = {
-  structure: DashboardStructure
+  structure: Pick<DashboardStructure, 'a3_layout' | 'data_date' | 'week_num' | 'dashboard_title'>
   widgets: DashboardWidget[]
   project?: A3ProjectInfo
 }
@@ -5572,6 +5575,70 @@ function DashboardSkeleton() {
   )
 }
 
+async function loadA3PhotoDescriptions(schemaName: string, widgets: DashboardWidget[], signal: AbortSignal) {
+  const content = widgetContent(widgets.find(widget => widget.widget_id === 'WGT-044'))
+  const photos = contentRows(content, 'photos', 'images', 'items')
+  const urls = [...new Set(photos.map(photo => photoStorageUrl(photoFileUrl(photo))).filter(url => /^https?:\/\//i.test(url)))]
+  const descriptions = new Map<string, string>()
+  if (!urls.length) return descriptions
+  const { data } = await schemaClient(schemaName).from('p6forms_photoupload')
+    .select('imageurl, description').in('imageurl', urls)
+    .returns<{ imageurl: string; description: string | null }[]>().abortSignal(signal)
+  for (const photo of data ?? []) {
+    if (photo.imageurl && photo.description?.trim()) descriptions.set(photo.imageurl, photo.description.trim())
+  }
+  return descriptions
+}
+
+export function OnlineA3Print({ structure, widgets, design, project, schemaName, kpis, trades, onDone }: {
+  structure: Pick<DashboardStructure, 'data_date' | 'week_num' | 'dashboard_title'> & { a3_layout?: unknown }
+  widgets: DashboardWidget[]
+  design: unknown
+  project: A3ProjectInfo
+  schemaName: string
+  kpis: string[] | null
+  trades: string[] | null
+  onDone: (error?: string) => void
+}) {
+  const [descriptions, setDescriptions] = useState<ReadonlyMap<string, string>>(new Map())
+  const tok = useMemo(() => buildTokenResolver(designObject(design)), [design])
+  const layout = useMemo(() => {
+    const layout = parseJsonCol(structure.a3_layout) as A3Layout | null
+    const regions = layout?.layout?.regions
+    return layout && regions ? { ...layout, layout: { ...layout.layout, regions: visibleDashboardRegions(regions) } } : layout
+  }, [structure.a3_layout])
+
+  useA3PrintScale(true)
+  useEffect(() => {
+    const controller = new AbortController()
+    async function run() {
+      try {
+        const captions = await loadA3PhotoDescriptions(schemaName, widgets, controller.signal)
+        if (controller.signal.aborted) return
+        flushSync(() => setDescriptions(captions))
+        await printDashboard(controller.signal)
+        if (!controller.signal.aborted) onDone()
+      } catch {
+        if (!controller.signal.aborted) onDone('Could not prepare the A3 report. Try printing again.')
+      }
+    }
+    void run()
+    return () => controller.abort()
+  }, [schemaName, widgets, onDone])
+
+  return <DesignContext.Provider value={tok}>
+    <DataDateContext.Provider value={structure.data_date ?? ''}>
+      <A3SelectionsContext.Provider value={{ kpis, trades }}>
+        <A3PhotoDescriptions.Provider value={descriptions}>
+          <div className="dashboard-design a3-print-root" style={dashboardDesignStyle(tok.spec, tok)}>
+            <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={project} print />
+          </div>
+        </A3PhotoDescriptions.Provider>
+      </A3SelectionsContext.Provider>
+    </DataDateContext.Provider>
+  </DesignContext.Provider>
+}
+
 export function ReportDashboardForm({
   projectId,
   projectTextId,
@@ -5713,25 +5780,10 @@ export function ReportDashboardForm({
   useEffect(() => {
     setPhotoDescriptions(new Map())
     if (!a3Mode) return
-    const gallery = widgets.find(widget => widget.widget_id === 'WGT-044')
-    if (!gallery) return
-    const content = getContent(gallery.widget_ast ?? {})
-    const photos = content.photos ?? content.images ?? content.items
-    if (!Array.isArray(photos)) return
-    const urls = [...new Set(photos.map(photo => photoStorageUrl(photoFileUrl(photo))).filter(url => /^https?:\/\//i.test(url)))]
-    if (!urls.length) return
     const controller = new AbortController()
-    void (async () => {
-      const { data } = await schemaClient(schemaName).from('p6forms_photoupload')
-        .select('imageurl, description').in('imageurl', urls)
-        .returns<{ imageurl: string; description: string | null }[]>().abortSignal(controller.signal)
-      if (controller.signal.aborted || !data) return
-      const descriptions = new Map<string, string>()
-      for (const photo of data) {
-        if (photo.imageurl && photo.description?.trim()) descriptions.set(photo.imageurl, photo.description.trim())
-      }
-      setPhotoDescriptions(descriptions)
-    })()
+    loadA3PhotoDescriptions(schemaName, widgets, controller.signal).then(descriptions => {
+      if (!controller.signal.aborted) setPhotoDescriptions(descriptions)
+    })
     return () => controller.abort()
   }, [a3Mode, schemaName, widgets])
 

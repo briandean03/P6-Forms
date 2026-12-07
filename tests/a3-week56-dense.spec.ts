@@ -159,7 +159,7 @@ function buildWidgets(scenario: Scenario) {
   return [...widgets, { ...cumulative, widget_id: 'WGT-038', widget_title: 'KPI selection', widget_record_id: 'w38' }]
 }
 
-async function mockSupabase(page: Page, scenario: Scenario) {
+async function mockSupabase(page: Page, scenario: Scenario, includeEarlierWeek = false) {
   const widgets = buildWidgets(scenario).map(widget => ({ ...widget, structure_id: ['WGT-005', 'WGT-006', 'WGT-025', 'WGT-029'].includes(widget.widget_id) ? 'old-s56' : 's56' }))
   const structure = {
     structure_id: 's56', project_id: 'P56', report_id: 'r56', week_num: 56, data_date: '2026-10-11',
@@ -170,9 +170,20 @@ async function mockSupabase(page: Page, scenario: Scenario) {
       layout: { regions: widgets.map((w, i) => ({ region_id: `r${i}`, title: w.widget_title, widget_ids: [w.widget_id], column_span: 4, row_span: 1, region_order: i })) },
     },
   }
+  const earlier = {
+    ...structure, structure_id: 's55', report_id: 'r55', week_num: 55, data_date: '2026-10-04',
+    a3_layout: { ...structure.a3_layout, dashboard_context: {
+      ...structure.a3_layout.dashboard_context, week_num: 55, data_date: '2026-10-04',
+      reporting_period_start: '2026-09-28', reporting_period_end: '2026-10-04',
+    } },
+  }
   await page.route(url => !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(url.toString()) && !url.toString().startsWith(SUPABASE), route => route.abort())
   await page.route(`${SUPABASE}/**`, async route => {
     const req = route.request(), url = new URL(req.url())
+    if (req.method() === 'POST' && url.pathname === '/storage/v1/object/list/weekly-report-appendix') {
+      await route.fulfill({ json: [] })
+      return
+    }
     if (req.method() !== 'GET' && req.method() !== 'HEAD') { await route.abort(); return }
     const photo = PHOTOS.find(p => url.pathname.endsWith(`/${p.name}`))
     if (photo) { await route.fulfill({ contentType: 'image/svg+xml', body: photo.svg }); return }
@@ -181,13 +192,17 @@ async function mockSupabase(page: Page, scenario: Scenario) {
     if (table === 'dbp6_0000_projectdata') data = req.headers().accept?.includes('object') ? project : [project]
     if (table === 'p6forms_photoupload') data = PHOTOS.slice(0, 3).map(p => ({ imageurl: `${SUPABASE}/storage/v1/object/public/photos/${p.name}`, description: p.caption }))
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
-    if (table === 'dbp6_0008_dashboard_structures') data = [structure]
+    if (table === 'dbp6_0008_dashboard_structures') {
+      const structures = includeEarlierWeek ? [structure, earlier] : [structure]
+      const id = url.searchParams.get('structure_id')
+      data = id ? structures.filter(row => id === `eq.${row.structure_id}`) : structures
+    }
     if (table === 'dbp6_0008_dashboard_widgets') {
       if (url.searchParams.has('structure_id')) {
         data = widgets.filter(widget => url.searchParams.get('structure_id') === `eq.${widget.structure_id}`)
       } else {
         expect(url.searchParams.get('project_id')).toBe('eq.P56')
-        expect(url.searchParams.get('report_id')).toBe('eq.r56')
+        expect(includeEarlierWeek ? ['eq.r56', 'eq.r55'] : ['eq.r56']).toContain(url.searchParams.get('report_id'))
         data = widgets
       }
     }
@@ -242,6 +257,40 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   expect(pdfText).not.toContain(plain('Plumbing (m)'))
   expect(pdfText).toContain(plain('Engineering Submissions Status by Transmittal Type'))
   if (scenario.risks > 5) expect(pdfText).toContain(plain(`4 of ${scenario.risks} items`))
+})
+
+test('Print report exports the selected online week as a single A3 page', async ({ page }, info) => {
+  await mockSupabase(page, SCENARIOS[0], true)
+  const pdfPath = info.outputPath('online-a3.pdf')
+  await page.exposeBinding('captureA3Print', async () => {
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.locator('.bolt-dashboard')).toBeHidden()
+    await expect(page.locator('.a3-print-sheet .a3-sheet')).toBeVisible()
+    await page.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true })
+    await page.emulateMedia({ media: 'screen' })
+  })
+  await page.addInitScript(() => {
+    window.print = () => (window as unknown as { captureA3Print: () => Promise<void> }).captureA3Print()
+  })
+  await page.goto('/?view=app&project=uuid&schema=test_schema&tab=online_weekly_dashboard')
+  await page.getByRole('button', { name: 'Show navigation', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'A3 Dashboard', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Hide navigation', exact: true }).click()
+  await page.getByLabel('Select reporting week').selectOption('s55')
+  await page.getByRole('button', { name: 'Plumbing (m)', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Print report', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Print report', exact: true })).toBeEnabled({ timeout: 15000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByLabel('Select reporting week')).toHaveValue('s55')
+  await expect(page).toHaveURL(/tab=online_weekly_dashboard/)
+  const pdfBytes = readFileSync(pdfPath)
+  const pdf = await createRequire(import.meta.url)('pdf-parse')(pdfBytes)
+  expect(pdf.numpages).toBe(1)
+  expect(pdf.text).toMatch(/Week\s*55/i)
+  expect(pdf.text).not.toMatch(/Week\s*56/i)
+  expect(pdf.text).toContain('Engineering Submissions Status by Transmittal Type')
+  expect(pdf.text.replace(/\s/g, '')).not.toContain('Plumbing(m)')
+  expect(pdfBytes.toString('latin1')).toMatch(/\/MediaBox\s*\[0 0 119[01](?:\.\d+)? 84[12](?:\.\d+)?\]/)
 })
 
 // Every panel must hold its content: no overflowing or clipped bodies, captions

@@ -252,22 +252,14 @@ const navSections: NavSection[] = [
           </svg>
         ),
       },
-      {
-        key: 'weekly_dashboard',
-        label: 'A3 Dashboard',
-        icon: (
-          <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
-          </svg>
-        ),
-      },
     ],
   },
 ]
 
 // Flat list for label lookup
 const allNavItems: NavItem[] = navSections.flatMap(s => s.items)
-const navigationTabs = allNavItems.map(item => item.key)
+// Keep existing A3 bookmarks working while the print button becomes the entry point.
+const navigationTabs: TabKey[] = [...allNavItems.map(item => item.key), 'weekly_dashboard']
 
 interface ProjectInfo {
   id: string
@@ -493,7 +485,8 @@ function App() {
           />
         )
       case 'online_weekly_dashboard':
-        return <Suspense fallback={<p className="p-4">Loading online weekly dashboard…</p>}><BoltWeeklyDashboardForm projectTextId={projectTextId} schemaName={selectedSchemaName} /></Suspense>
+        return <Suspense fallback={<p className="p-4">Loading online weekly dashboard…</p>}><BoltWeeklyDashboardForm projectTextId={projectTextId} schemaName={selectedSchemaName}
+          project={{ name: selectedProject?.projectname, startDate: selectedProject?.startdate, finishDate: selectedProject?.enddate }} /></Suspense>
       default:
         return null
     }
