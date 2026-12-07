@@ -42,7 +42,7 @@ const KPI_ROWS = [
 ] as const
 
 const TRADES = [
-  ['ST', 'Structure', 58, 59, '2025-06-01', '2026-11-30', '2025-06-10'], ['SW', 'Substructure Works', 57, 54, '2025-07-01', '2027-01-15', '2025-07-05'],
+  ['ST', 'ST', 58, 59, '2025-06-01', '2026-11-30', '2025-06-10'], ['SW', 'Substructure Works', 57, 54, '2025-07-01', '2027-01-15', '2025-07-05'],
   ['EL', 'Electrical', 8, 8, '2026-01-10', '2027-12-01', '2026-01-20'], ['HV', 'HVAC', 10, 13, '2026-01-10', '2027-11-20', '2026-01-25'],
   ['PL', 'Plumbing', 10, 12, '2026-01-10', '2027-12-01', '2026-01-18'], ['PS', 'Plaster & Screed', 20, 20, '2026-01-01', '2027-10-15', '2026-01-12'],
   ['GS', 'Glass & Glazing', 100, 0, '2026-06-01', '2026-08-15', '2026-07-20'], ['MT', 'Metal Works', 1, 0, '2026-06-01', '2027-12-01', '2026-06-20'],
@@ -107,7 +107,7 @@ function buildWidgets(scenario: Scenario) {
       rows: [{ vo_no: 'VO-01', approved_value: 0 }],
     } } },
     { widget_id: 'WGT-046', widget_title: 'Safety Performance Trend', widget_type: 'line_chart', widget_ast: { content: { data: [], current_snapshot: { metrics: {
-      ltifr: { ytd: 0, inception: 0 }, trcf: { ytd: 0.09, inception: 0.11 }, fatalities: { ytd: 0, inception: 0 },
+      ltifr: { ytd: 0, inception: 0 }, trcf: { ytd: 0.09, inception: 0.11 }, fatalities: { ytd: 0, inception: 0 }, lta: { ytd: 1, inception: 2 },
       lost_time_injuries: { ytd: 0, inception: 0 }, manhours_without_lti: { ytd: 1131928, inception: 2153400 },
       total_manhours_worked: { ytd: 1131928, inception: 2153400 }, total_reportable_cases: { ytd: 1, inception: 1 },
     } } } } },
@@ -120,7 +120,9 @@ function buildWidgets(scenario: Scenario) {
     ] } } },
     { widget_id: 'WGT-014', widget_title: 'Trade Schedule Comparison', widget_type: 'trade_schedule_gantt', widget_ast: { content: {
       time_axis: { start: '2025-05-15', end: '2027-12-31' },
-      data: TRADES.map(([code, name, planned, actual, plannedStart, plannedFinish, actualStart]) => ({ trade_code: code, trade_name: name, trade_label: name, planned_start: plannedStart, planned_finish: plannedFinish, actual_start: actualStart, trade_cumulative_planned_percent_complete: planned, trade_cumulative_actual_percent_complete: actual })),
+      data: TRADES.map(([code, name, planned, actual, plannedStart, plannedFinish, actualStart]) => code === 'ST'
+        ? { trade_code: code, trade_name: name, planned: { start: plannedStart, finish: plannedFinish, cumulative_percent_complete: planned }, actual: { start: actualStart, cumulative_percent_complete: actual } }
+        : { trade_code: code, trade_name: name, trade_label: name, planned_start: plannedStart, planned_finish: plannedFinish, actual_start: actualStart, trade_cumulative_planned_percent_complete: planned, trade_cumulative_actual_percent_complete: actual }),
     } } },
     { widget_id: 'WGT-013', widget_title: 'Progress by Phase', widget_type: 'data_table', widget_ast: { content: {
       columns: [{ key: 'phase', label: 'Phase' }, { key: 'planned', label: 'Planned Progress %' }, { key: 'actual', label: 'Actual Progress %' }],
@@ -223,6 +225,9 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   await page.getByRole('button', { name: 'Plumbing (m)', exact: true }).first().click()
   await page.getByRole('button', { name: 'EL', exact: true }).click()
   await page.getByRole('button', { name: 'TL', exact: true }).click()
+  if (scenario.name === 'week56-heavy') {
+    await page.evaluate(codes => localStorage.setItem('bolt-dashboard:test_schema:P56:trades', JSON.stringify(codes)), TRADES.map(([code]) => code))
+  }
 
   await page.goto('/?view=app&project=uuid&schema=test_schema&tab=weekly_dashboard')
   const screen = page.locator('.a3-screen-page')
@@ -287,6 +292,7 @@ test('Print report exports the selected online week as a single A3 page', async 
   const pdf = await createRequire(import.meta.url)('pdf-parse')(pdfBytes)
   expect(pdf.numpages).toBe(1)
   expect(pdf.text).toMatch(/Week\s*55/i)
+  expect(pdf.text).toMatch(/As of 04 Oct 2026/i)
   expect(pdf.text).not.toMatch(/Week\s*56/i)
   expect(pdf.text).toContain('Engineering Submissions Status by Transmittal Type')
   expect(pdf.text.replace(/\s/g, '')).not.toContain('Plumbing(m)')
@@ -318,7 +324,17 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     if (new Set(photoHeights).size !== 1) problems.push(`unequal thumbnails ${photoHeights.join(',')}`)
     const captions = [...sheet.querySelectorAll('.a3m-photo-caption')].map(caption => caption.textContent ?? '')
     const kpiCharts = [...sheet.querySelectorAll('.a3m-kpi-card')].map(card => card.textContent ?? '')
-    const trades = [...sheet.querySelectorAll('.a3m-trade-code')].map(code => code.textContent)
+    const trades = [...sheet.querySelectorAll('.a3m-trade-name')].map(name => name.textContent)
+    const firstTrade = sheet.querySelector('.a3m-trade-row')?.textContent ?? ''
+    const tradeId = sheet.querySelector('.a3m-trade-card .a3m-widget-id')?.textContent
+    const phases = [...sheet.querySelectorAll('.a3m-phase tbody tr td:first-child')].map(cell => cell.textContent)
+    const durationMarker = sheet.querySelector('.a3m-duration-axis span:nth-child(2)')?.textContent
+    for (const box of sheet.querySelectorAll('.a3m-card, .a3m-tile, .a3m-risk-list li')) {
+      const style = getComputedStyle(box)
+      if (style.borderLeftWidth !== style.borderRightWidth || style.borderTopWidth !== style.borderBottomWidth) {
+        problems.push('one-sided widget accent')
+      }
+    }
     const stars = [...sheet.querySelectorAll('.a3-ai-indicator')].map(star => star.closest('[data-report-region]')?.getAttribute('data-report-region'))
     const track = sheet.querySelector('.a3m-duration i')?.getBoundingClientRect()
     const fill = sheet.querySelector('.a3m-duration i b')?.getBoundingClientRect()
@@ -326,7 +342,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tileText = (id: string) => (sheet.querySelector<HTMLElement>(`[data-report-region="${id}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
     const tiles = Object.fromEntries(['tile-engineering', 'tile-quality', 'tile-safety', 'tile-critical'].map(id => [id, tileText(id)]))
     const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
-    return { problems, captions, kpiCharts, trades, stars, durationShare, handoverCards, tiles }
+    return { problems, captions, kpiCharts, trades, firstTrade, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -336,16 +352,22 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     expect(chart).toContain('Block Works')
     expect(chart).not.toContain('Plumbing (m)')
   }
-  expect(report.trades).toEqual(['ST', 'PS', 'PL', 'FC', 'HV'])
+  expect(report.trades).toEqual(scenario.name === 'week56'
+    ? ['Structural Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'HVAC']
+    : ['Structural Works', ...TRADES.slice(1).map(([, name]) => name)])
+  expect(report.firstTrade).toContain('1 Jun 25 – 30 Nov 2658%10 Jun 25 – —59%')
+  expect(report.tradeId).toBe('WGT-014')
+  expect(report.phases).toEqual(['General', 'Engineering', 'Construction', 'Handover', 'Authorities', 'Testing & Commissioning'])
+  expect(report.durationMarker).toMatch(/^As of 11 Oct 2026$/)
   expect(report.stars).toEqual(['risks'])
   expect(report.durationShare).toBeCloseTo(53.5, 0)
   expect(report.handoverCards).toEqual(['Total prerequisite approvals12 approvals', 'Approved0 approvals', 'Approved with conditions0 approvals', 'Outstanding12 approvals', 'Overdue3 approvals'])
   expect(report.tiles).toEqual({
-    'tile-engineering': `OVERALL ENGINEERING 3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted${scenario.name === 'week56' ? ' 1,663 overdue not submitted' : ''} Transmittal submissions to data date`,
-    'tile-quality': 'OVERALL QUALITY 8 open items 88 closed 7 open > 14 days',
-    'tile-safety': 'OVERALL SAFETY 0 LTI / 0 fatal 1 reportable cases LTIFR 0 · TRCF 0.11',
+    'tile-engineering': `OVERALL ENGINEERING ${scenario.name === 'week56' ? 'WGT-005' : 'WGT-025'} 3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted${scenario.name === 'week56' ? ' 1,663 overdue not submitted' : ''} Transmittal submissions to data date`,
+    'tile-quality': `OVERALL QUALITY ${scenario.name === 'week56' ? 'WGT-006' : 'WGT-029'} 8 open items 88 closed 7 open > 14 days`,
+    'tile-safety': 'OVERALL SAFETY WGT-046 0 LTI / 2 LTA 1 reportable cases LTIFR 0 · TRCF 0.11',
     'tile-critical': scenario.name === 'week56'
-      ? 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190'
-      : 'CRITICAL ACTIVITIES 2,258 activities',
+      ? 'CRITICAL ACTIVITIES WGT-003 2,257 activities Critical activities in previous reporting week (W55): 2,190'
+      : 'CRITICAL ACTIVITIES WGT-016 2,258 activities',
   })
 }
