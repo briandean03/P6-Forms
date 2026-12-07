@@ -1,6 +1,7 @@
+import type { A3ProjectInfo } from "@/forms/ReportDashboardForm";
 import { resolveWidgetSpans } from '../utils/widgetLayout';
 import { Appendix } from './Appendix';
-import { useEffect, useMemo, useRef, useState, useCallback, memo, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense, type ComponentProps } from "react";
 import { CheckCircle2, ChevronDown, Loader2, Printer, AlertTriangle, RefreshCw } from "lucide-react";
 import {
   ApprovedDesign,
@@ -11,6 +12,8 @@ import {
 import { buildTheme, themeToCssVars, radius, shadow, space } from "@/boltDashboard/theme/designTheme";
 import { WidgetRenderer } from "@/boltDashboard/components/WidgetRenderer";
 import { dashboardStorageKey, readStoredStrings, writeStoredStrings } from "@/boltDashboard/utils/storedSelection";
+
+const OnlineA3Print = lazy(() => import('@/forms/ReportDashboardForm').then(module => ({ default: module.OnlineA3Print })));
 
 const ONLINE_HIDDEN_WIDGETS = new Set(["WGT-006", "WGT-034", "WGT-035", "WGT-045", "WGT-047"]);
 
@@ -74,7 +77,7 @@ function FullScreenMessage({
   );
 }
 
-export default function Dashboard({ schemaName, projectTextId }: { schemaName: string; projectTextId: string }) {
+export default function Dashboard({ schemaName, projectTextId, project }: { schemaName: string; projectTextId: string; project: A3ProjectInfo }) {
   useEffect(() => {
     document.documentElement.classList.add('bolt-dashboard-printing');
     return () => document.documentElement.classList.remove('bolt-dashboard-printing');
@@ -96,6 +99,12 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
     setKpiSelection(kpis);
     writeStoredStrings(KPI_SELECTION_STORAGE_KEY, kpis);
   }, [KPI_SELECTION_STORAGE_KEY]);
+  const [printRequest, setPrintRequest] = useState<{ kpis: string[] | null; trades: string[] | null } | null>(null);
+  const [printError, setPrintError] = useState<string>();
+  const finishPrint = useCallback((error?: string) => {
+    setPrintRequest(null);
+    setPrintError(error);
+  }, []);
   const sectionRefs = useRef<(HTMLElement | null)[]>([]);
 
   useEffect(() => {
@@ -202,6 +211,7 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
   }
 
   return (
+    <>
     <div style={themeToCssVars(theme)} className="bolt-dashboard min-h-screen w-full" >
       {/* Application header */}
       <header
@@ -248,7 +258,7 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
                 background: theme.colors.surface_primary ?? "#FFFFFF",
                 color: theme.colors.text_primary,
               }}
-              disabled={!structures?.length || widgetsLoading}
+              disabled={!structures?.length || widgetsLoading || !!printRequest}
             >
               {(structures ?? []).map((candidate) => (
                 <option key={candidate.structure_id} value={candidate.structure_id}>
@@ -259,14 +269,20 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
             <ChevronDown size={16} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" style={{ color: theme.colors.text_secondary }} />
           </label>
           <button
-            onClick={() => window.print()}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-[12px] font-semibold transition-opacity hover:opacity-90"
+            type="button"
+            disabled={!!printRequest || widgetsLoading || !widgets?.length}
+            onClick={() => {
+              setPrintError(undefined);
+              setPrintRequest({ kpis: kpiSelection, trades: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:trades`) });
+            }}
+            className="no-print inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-[12px] font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
             style={{ background: theme.colors.primary ?? "#5741DF", color: theme.colors.text_on_primary ?? "#FFF", cursor: "pointer" }}
           >
-            <Printer size={14} /> Print report
+            <Printer size={14} /> {printRequest ? "Preparing A3…" : "Print report"}
           </button>
         </div>
       </header>
+      {printError && <p role="alert" className="no-print px-4 py-2 text-sm">{printError}</p>}
 
       <div className="flex">
         {/* Section navigation */}
@@ -388,6 +404,11 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
         </div>
       </div>
     </div>
+    {printRequest && widgets && <Suspense fallback={null}>
+      <OnlineA3Print structure={structure} widgets={widgets} design={design.design_specification}
+        project={project} schemaName={schemaName} {...printRequest} onDone={finishPrint} />
+    </Suspense>}
+    </>
   );
 }
 
