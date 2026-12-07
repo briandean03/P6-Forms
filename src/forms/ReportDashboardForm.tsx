@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area,
-  ReferenceLine, LabelList,
+  ReferenceLine, LabelList, Customized, usePlotArea, useYAxisScale,
 } from 'recharts'
 import { dashboardDesignStyle, designObject, designNumber, type DesignSpec } from '@/lib/dashboardDesign'
 import { schemaClient } from '@/lib/supabase'
@@ -5168,6 +5168,66 @@ function A3ManpowerTrades({ summary, resources }: { summary?: DashboardWidget; r
   </A3Card>
 }
 
+// Keep the report's printed scales readable, with enough headroom for the labels.
+function a3KpiAxis(values: number[]) {
+  const low = Math.min(0, ...values)
+  const high = Math.max(0, ...values)
+  const interval = (high - low) * 1.12 / 4 || 1
+  const magnitude = 10 ** Math.floor(Math.log10(interval))
+  const step = ([1, 1.25, 2, 2.5, 5, 10].find(value => value * magnitude >= interval) ?? 10) * magnitude
+  const start = Math.floor(low * 1.12 / step)
+  const end = Math.max(start + 4, Math.ceil(high * 1.12 / step))
+  return Array.from({ length: end - start + 1 }, (_, index) => Number(((start + index) * step).toPrecision(12)))
+}
+
+function A3KpiValueLabels({ rows, series, barSize, colors }: {
+  rows: Record<string, unknown>[]; series: SeriesSpec[]; barSize: number; colors: string[]
+}) {
+  const plot = usePlotArea()
+  const scaleY = useYAxisScale()
+  if (!plot || !scaleY) return null
+
+  const bandWidth = plot.width / rows.length
+  const fontSize = 7
+  const bars = rows.flatMap((row, categoryIndex) => series.flatMap((item, seriesIndex) => {
+    const value = numeric(row[item.key])
+    const tip = value == null ? undefined : scaleY(value)
+    if (value == null || value === 0 || tip == null) return []
+    return [{
+      key: `${categoryIndex}-${item.key}`, value, tip, color: colors[seriesIndex],
+      x: plot.x + bandWidth * (categoryIndex + 0.5) + (seriesIndex - (series.length - 1) / 2) * (barSize + 2),
+    }]
+  }))
+  const placed: { left: number; right: number; top: number; bottom: number }[] = []
+  const baseline = scaleY(0) ?? plot.y + plot.height
+
+  // Try short vertical offsets near the bar tip, considering every series and category.
+  // The hover tooltip retains the exact values when a label cannot fit on the sheet.
+  return <g className="a3-kpi-values" pointerEvents="none" aria-hidden="true">
+    {bars.sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map(bar => {
+      const label = fmtAxis(bar.value)
+      const halfWidth = label.length * fontSize * 0.32 + 1
+      const x = Math.max(plot.x + halfWidth, Math.min(bar.x, plot.x + plot.width - halfWidth))
+      const direction = bar.value > 0 ? -1 : 1
+      for (const offset of [3, 12, 21]) {
+        const y = bar.tip + direction * offset + (direction === 1 ? fontSize : 0)
+        const box = { left: x - halfWidth, right: x + halfWidth, top: y - fontSize, bottom: y + 2 }
+        if (box.top < plot.y || box.bottom > plot.y + plot.height
+          || placed.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)
+          || bars.some(other => box.left < other.x + barSize / 2 && box.right > other.x - barSize / 2
+            && box.top < Math.max(other.tip, baseline) && box.bottom > Math.min(other.tip, baseline))) continue
+        placed.push(box)
+        return <g key={bar.key}>
+          {(offset > 3 || x !== bar.x) && <line x1={bar.x} y1={bar.tip} x2={x} y2={direction < 0 ? y + 2 : box.top - 1}
+            stroke={bar.color} strokeWidth={0.5} opacity={0.6} />}
+          <text x={x} y={y} textAnchor="middle" fontSize={fontSize} style={{ fontVariantNumeric: "tabular-nums" }} fill={bar.color}>{label}</text>
+        </g>
+      }
+      return null
+    })}
+  </g>
+}
+
 function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string }) {
   const { kpis } = useContext(A3SelectionsContext)
   const content = widgetContent(widget)
@@ -5177,11 +5237,14 @@ function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string 
   const series = useNormalisedSeries(content, xKey).slice(0, 2)
   const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
   const labels = new Map(rows.map(row => [String(row[xKey]), String(row.kpi_name ?? row.kpi_label ?? row[xKey])]))
-  const maxValue = Math.max(1, ...rows.flatMap(row => series.map(s => numeric(row[s.key]) ?? 0)))
+  const ticks = a3KpiAxis(rows.flatMap(row => series.map(s => numeric(row[s.key]) ?? 0)))
+  const barSize = rows.length > 8 ? 5 : 7
   const tick = (props: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
     const x = Number(props.x ?? 0), y = Number(props.y ?? 0), payload = props.payload ?? {}
     const text = labels.get(String(payload.value)) ?? String(payload.value)
-    const shown = text.length > 16 ? `${text.slice(0, 15)}…` : text
+    // Keep the distinguishing qualifier for names such as HVAC Works (Ductwork).
+    const shorter = text.length > 18 ? text.replace(/\s+Works(?= \([^)]{3,}\)$)/i, '') : text
+    const shown = shorter.length > 18 ? `${shorter.slice(0, 17)}…` : shorter
     const label = <text x={x} y={y + 4} transform={`rotate(-90 ${x} ${y + 4})`} textAnchor="end" dominantBaseline="central" fontSize={7.5} fill="#475569">{shown}</text>
     return shown === text ? label : <g><title>{text}</title>{label}</g>
   }
@@ -5190,22 +5253,18 @@ function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string 
       : !rows.length ? <div className="a3-empty">No selected KPIs for this report.</div>
       : <div className="a3-chart a3m-chart">
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-          <BarChart data={rows} margin={{ top: 14, right: 6, bottom: 0, left: -8 }} barGap={1} barCategoryGap="22%">
+          <BarChart data={rows} margin={{ top: 5, right: 6, bottom: 0, left: -8 }} barGap={2}>
             <CartesianGrid stroke="#ebe8f5" vertical={false} />
-            <XAxis dataKey={xKey} interval={0} tick={tick} height={78} tickLine={false} />
-            <YAxis tick={{ fontSize: 8, fill: '#64748b' }} tickFormatter={fmtAxis} width={42} />
-            <Legend verticalAlign="top" height={18} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8.5, top: -6 }} />
-            {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={colors[i]} maxBarSize={9} isAnimationActive={false}>
-              <LabelList dataKey={s.key} content={(props: { x?: unknown; y?: unknown; width?: unknown; value?: unknown; index?: number }) => {
-                const value = numeric(props.value)
-                if (value == null || props.index == null) return null
-                // Neighbouring values at a similar height would overprint: lift the second series' label.
-                const row = rows[props.index]
-                const other = numeric(row?.[series[1 - i]?.key ?? ''])
-                const lift = i === 1 && other != null && Math.abs(other - value) < maxValue * 0.09 ? 8 : 0
-                return <text x={Number(props.x) + Number(props.width) / 2} y={Number(props.y) - 2 - lift} textAnchor="middle" fontSize={6.5} fill={colors[i]}>{fmtAxis(value)}</text>
-              }} />
-            </Bar>)}
+            <XAxis dataKey={xKey} interval={0} tick={tick} height={84} tickLine={false} axisLine={{ stroke: '#d6d0ed' }} />
+            <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tick={{ fontSize: 8, fill: '#64748b' }}
+              tickFormatter={fmtAxis} width={42} tickLine={false} axisLine={false} />
+            <Legend verticalAlign="top" height={18} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8.5, top: -3 }} />
+            <Tooltip labelFormatter={value => labels.get(String(value)) ?? String(value)}
+              formatter={(value) => numeric(value)?.toLocaleString('en-US', { maximumFractionDigits: 20 }) ?? String(value)}
+              contentStyle={{ fontSize: 10 }} cursor={{ fill: '#f5f3fa' }} />
+            {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={colors[i]} barSize={barSize}
+              radius={[2, 2, 0, 0]} isAnimationActive={false} />)}
+            <Customized component={<A3KpiValueLabels rows={rows} series={series} barSize={barSize} colors={[colors[0], '#367d66']} />} />
           </BarChart>
         </ResponsiveContainer>
       </div>}

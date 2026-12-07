@@ -317,7 +317,20 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const photoHeights = [...sheet.querySelectorAll('.a3m-photo-grid img')].map(img => Math.round(img.getBoundingClientRect().height))
     if (new Set(photoHeights).size !== 1) problems.push(`unequal thumbnails ${photoHeights.join(',')}`)
     const captions = [...sheet.querySelectorAll('.a3m-photo-caption')].map(caption => caption.textContent ?? '')
-    const kpiCharts = [...sheet.querySelectorAll('.a3m-kpi-card')].map(card => card.textContent ?? '')
+    const kpiCards = [...sheet.querySelectorAll('.a3m-kpi-card')]
+    for (const card of kpiCards) {
+      const labels = [...card.querySelectorAll<SVGTextElement>('.a3-kpi-values text')]
+      const boxes = labels.map(label => label.getBBox())
+      if (labels.length < 2) problems.push('missing KPI bar labels')
+      if (labels.some(label => label.textContent === '0')) problems.push('unnecessary zero label')
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j]
+        if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) {
+          problems.push(`overlapping KPI values: ${labels[i].textContent} and ${labels[j].textContent}`)
+        }
+      }
+    }
+    const kpiCharts = kpiCards.map(card => card.textContent ?? '')
     const trades = [...sheet.querySelectorAll('.a3m-trade-code')].map(code => code.textContent)
     const stars = [...sheet.querySelectorAll('.a3-ai-indicator')].map(star => star.closest('[data-report-region]')?.getAttribute('data-report-region'))
     const track = sheet.querySelector('.a3m-duration i')?.getBoundingClientRect()
