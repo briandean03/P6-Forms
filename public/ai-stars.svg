@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="35 10 442 492">
+  <defs>
+    <linearGradient id="stars" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#18b9cf"/>
+      <stop offset="1" stop-color="#6600d2"/>
+    </linearGradient>
+  </defs>
+  <path d="M219 20 259 153 393 194 259 235 219 368 179 235 45 194 179 153Z M400 271 416 321 467 337 416 354 400 404 384 354 334 337 384 321Z M106 418 115 446 143 455 115 464 106 492 97 464 69 455 97 446Z"
+    fill="url(#stars)" stroke="url(#stars)" stroke-width="14" stroke-linejoin="round"/>
+</svg>

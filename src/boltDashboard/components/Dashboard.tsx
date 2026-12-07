@@ -10,7 +10,7 @@ import {
 } from "@/boltDashboard/api/dashboardApi";
 import { buildTheme, themeToCssVars, radius, shadow, space } from "@/boltDashboard/theme/designTheme";
 import { WidgetRenderer } from "@/boltDashboard/components/WidgetRenderer";
-import { readStoredStrings, writeStoredStrings } from "@/boltDashboard/utils/storedSelection";
+import { dashboardStorageKey, readStoredStrings, writeStoredStrings } from "@/boltDashboard/utils/storedSelection";
 
 const ONLINE_HIDDEN_WIDGETS = new Set(["WGT-006", "WGT-034", "WGT-035", "WGT-045", "WGT-047"]);
 
@@ -80,7 +80,7 @@ export default function Dashboard({ schemaName, projectTextId }: { schemaName: s
     return () => document.documentElement.classList.remove('bolt-dashboard-printing');
   }, []);
   const source = useMemo(() => createDashboardSource(schemaName, projectTextId), [schemaName, projectTextId]);
-  const KPI_SELECTION_STORAGE_KEY = `bolt-dashboard:${schemaName}:${projectTextId}:kpis`;
+  const KPI_SELECTION_STORAGE_KEY = `${dashboardStorageKey(schemaName, projectTextId)}:kpis`;
   const [structures, setStructures] = useState<ApprovedStructure[] | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [retry, setRetry] = useState(0);
