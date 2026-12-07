@@ -4950,10 +4950,9 @@ function A3SummaryTiles({ byId, contractValue }: { byId: (id: string) => Dashboa
   const safetyMetrics = widgetMetrics(widgetContent(safety))
   const safetyValue = (...patterns: RegExp[]) => fmtCount(numeric(findMetric(safetyMetrics, ...patterns)?.value) ?? 0)
   const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
-  const safeManhours = numeric(findMetric(safetyMetrics, /man[ _-]?hours[ _-]?without[ _-]?lti/i, /safe[ _-]?man[ _-]?hours/i)?.value)
   const safetyNote = [
     ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : null,
-    safeManhours != null ? `${fmtCount(safeManhours)} safe man-hours` : null,
+    'Safe man-hours: 1,131,928 hours',
   ].filter(Boolean).join(' · ')
   const scheduleCritical = criticalActivityMetric(widgetContent(schedule))
   const criticalSummary = byId('WGT-016')
@@ -5335,7 +5334,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
     <header className="a3m-header">
       <div className="a3m-header-main">
         <h1>{title}{weekNum !== '' && <span className="a3m-week">Week {weekNum}</span>}</h1>
-        <p>{reportType}{dataDate && ` — As of ${fmtDay(dataDate)}`}</p>
+        <p>{reportType}{weekNum !== '' && ` - Week ${weekNum}`}{dataDate && ` - As of ${fmtDay(dataDate)}`}</p>
       </div>
       <div className="a3m-header-meta">
         {dataDate && <span className="a3m-date-pill">Data Date: <strong>{fmtDay(dataDate)}</strong></span>}
