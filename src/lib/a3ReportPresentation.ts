@@ -42,7 +42,7 @@ export function widgetMetrics(content: Record<string, unknown>): Metric[] {
 // First metric whose key/component_id or label matches any pattern.
 export function findMetric(metrics: Metric[], ...patterns: RegExp[]): Metric | undefined {
   for (const pattern of patterns) {
-    const found = metrics.find(metric => pattern.test(String(metric.key ?? metric.component_id ?? ''))
+    const found = metrics.find(metric => pattern.test(String(metric.key ?? metric.component_id ?? metric.kpi_id ?? ''))
       || pattern.test(String(metric.label ?? '')))
     if (found) return found
   }

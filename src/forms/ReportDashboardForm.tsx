@@ -1,7 +1,7 @@
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { a3MockupWidgetIds, findMetric, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
-import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
@@ -4850,12 +4850,12 @@ function A3Card({ title, widget, widgetId, accent, className = '', region, child
 }
 
 function A3Tile({ label, value, line, note, color, widget, region, className = '', children }: {
-  label: string; value: React.ReactNode; line?: React.ReactNode; note?: React.ReactNode; color: string
+  label: string; value?: React.ReactNode; line?: React.ReactNode; note?: React.ReactNode; color: string
   widget?: DashboardWidget; region: string; className?: string; children?: React.ReactNode
 }) {
   return <div className={`a3m-tile ${className}`} data-report-region={region} style={{ '--a3m-tile': color } as React.CSSProperties}>
     <span className="a3m-tile-label">{label}{widget && <AiStars widget={widget} />}</span>
-    <strong className="a3m-tile-value">{value}</strong>
+    {value != null && <strong className="a3m-tile-value">{value}</strong>}
     {line && <span className="a3m-tile-line">{line}</span>}
     {note && <span className="a3m-tile-note">{note}</span>}
     {children}
@@ -4875,9 +4875,23 @@ function A3OverallProgress({ progress, schedule, project, dataDate }: {
   const actual = findMetric(metrics, /cumulative_actual_progress|overall_actual_progress/)
   const variance = findMetric(metrics, /planned_vs_actual_variance|progress_variance/)
   const duration = findMetric(metrics, /project_duration/)
-  const segments = contentRows(designObject(duration?.duration_bar), 'segments')
-  const elapsed = numeric(segments.find(s => /elapsed/i.test(String(s.key ?? s.label)))?.value) ?? numeric(segments[0]?.value)
-  const totalDays = segments.reduce((sum, s) => sum + (numeric(s.value) ?? 0), 0)
+  const durationBar = designObject(duration?.duration_bar)
+  const segments = contentRows(durationBar, 'segments')
+  const segmentDays = (segment?: Record<string, unknown>) => numeric(segment?.days ?? segment?.value)
+  const elapsedSegment = segments.find(s => /elapsed/i.test(String(s.key ?? s.label))) ?? segments[0]
+  const elapsed = segmentDays(elapsedSegment)
+  const totalDays = segments.reduce((sum, s) => sum + (segmentDays(s) ?? 0), 0)
+  // Same sources as the online dashboard: the segment's percent, else its share of days,
+  // else the data date's position between the project's own start and finish dates.
+  const dayOf = (value: unknown) => typeof value === 'string' && value ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value).getTime() : NaN
+  const [startTime, finishTime, dataTime] = [dayOf(project.startDate), dayOf(project.finishDate), dayOf(dataDate)]
+  const elapsedPercent = numeric(elapsedSegment?.percent)
+    ?? (elapsed != null && totalDays > 0 ? elapsed / totalDays * 100 : null)
+    ?? (finishTime > startTime && Number.isFinite(dataTime) ? (dataTime - startTime) / (finishTime - startTime) * 100 : null)
+  const marker = (key: string, fallback: string) => {
+    const label = durationBar[key]
+    return label != null && label !== '' ? String(label) : fallback
+  }
   const scheduleMetrics = widgetMetrics(widgetContent(schedule))
   const scheduleCards = [
     { label: 'Forecast Completion', metric: findMetric(scheduleMetrics, /forecast_completion|forecast_finish/, /forecast/i) },
@@ -4901,10 +4915,16 @@ function A3OverallProgress({ progress, schedule, project, dataDate }: {
       {[{ label: 'Plan', metric: planned, color: A3_MOCK_COLORS.planned }, { label: 'Act', metric: actual, color: A3_MOCK_COLORS.actual }].map(({ label, metric, color }) =>
         <div key={label}><span>{label}</span><i><b style={{ width: `${Math.max(0, Math.min(100, pct(metric) ?? 0))}%`, background: color }} /></i><em style={{ color }}>{pctText(metric)}</em></div>)}
     </div>
-    {(durationText || segments.length > 0) && <div className="a3m-duration">
-      <div className="a3m-duration-title"><strong>Project duration{durationText && ` — ${durationText}`}</strong></div>
-      {totalDays > 0 && elapsed != null && <i><b style={{ width: `${Math.min(100, elapsed / totalDays * 100)}%` }} /></i>}
-      <div className="a3m-duration-axis"><span>{fmtDay(project.startDate) || 'Start'}</span><span>Data Date {fmtDay(dataDate)}</span><span>Finish {fmtDay(project.finishDate)}</span></div>
+    {(duration || elapsedPercent != null) && <div className="a3m-duration">
+      <div className="a3m-duration-title"><strong>{String(duration?.label ?? 'Project duration')}{durationText && ` — ${durationText}`}</strong></div>
+      {elapsedPercent != null && <i role="img" aria-label={`${fmtNum(elapsedPercent, 1)}% of project duration elapsed`}>
+        <b style={{ width: `${Math.max(0, Math.min(100, elapsedPercent))}%` }} />
+      </i>}
+      <div className="a3m-duration-axis">
+        <span>{marker('start_marker_label', fmtDay(project.startDate))}</span>
+        <span>Data Date {marker('data_date_marker_label', fmtDay(dataDate))}</span>
+        <span>{marker('end_marker_label', project.finishDate ? `Finish ${fmtDay(project.finishDate)}` : '')}</span>
+      </div>
     </div>}
     <div className="a3m-schedule">
       {scheduleCards.map(({ label, metric }) => <div key={label}><span>{label}</span><strong>{metricText(metric, 0)}</strong></div>)}
@@ -4942,19 +4962,12 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
   const amountKey = ['certified_amount', 'ipc_amount', 'payment_amount', 'paid_amount'].find(key => paymentTotals[key] != null || paymentRows.some(row => row[key] != null))
   const paymentTotal = amountKey ? paymentTotals[amountKey] ?? paymentRows.reduce((sum, row) => sum + (numeric(row[amountKey]) ?? 0), 0) : null
 
-  const criticalRows = contentRows(widgetContent(critical), 'rows', 'activities', 'items', 'data')
-  const shownCritical = criticalRows.slice(0, 4)
 
   const safetyMetrics = widgetMetrics(widgetContent(safety))
   const safetyValue = (...patterns: RegExp[]) => fmtCount(findMetric(safetyMetrics, ...patterns)?.value)
   const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
   const manhours = findMetric(safetyMetrics, /man[ _-]?hours/i)
 
-  const handoverMetrics = widgetMetrics(widgetContent(handover))
-  const prerequisites = findMetric(handoverMetrics, /prerequisite/i)
-  const approved = findMetric(handoverMetrics, /^approved$/i)
-  const conditional = findMetric(handoverMetrics, /condition/i)
-  const outstanding = findMetric(handoverMetrics, /outstanding/i)
 
   const eot = findMetric(widgetMetrics(widgetContent(schedule)), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
     ?? findMetric(widgetMetrics(widgetContent(byId('WGT-002'))), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
@@ -4971,27 +4984,60 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
     <A3Tile region="tile-payment" label="Total Payment to Date" color={A3_MOCK_COLORS.actual} widget={payments}
       value={paymentTotal != null ? fmtMoney(paymentTotal) : 'Not reported'}
       line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note="IPC amounts paid / certified" />
-    <A3Tile region="tile-critical" className="a3m-tile-critical" label="Critical Activities" color={A3_MOCK_COLORS.critical} widget={critical}
-      value={critical ? `${criticalRows.length} ${criticalRows.length === 1 ? 'activity' : 'activities'}` : 'Not reported'}>
-      {shownCritical.length > 0 && <ol className="a3m-critical-list">
-        {shownCritical.map((row, index) => <li key={index}>
-          <span>{String(row.activity_name ?? row.name ?? row.description ?? '')}</span>
-          {row.activity_id != null && <small>{String(row.activity_id)}</small>}
-        </li>)}
-      </ol>}
-      {criticalRows.length > shownCritical.length && <span className="a3m-tile-note">+{criticalRows.length - shownCritical.length} more in dashboard</span>}
-    </A3Tile>
     <A3Tile region="tile-safety" label="Overall Safety" color={A3_MOCK_COLORS.safety} widget={safety}
       value={safety ? `${safetyValue(/(^|_)lti(_|$)|lost[ _-]?time/i)} LTI / ${safetyValue(/fatal/i)} fatal` : 'Not reported'}
       line={safety && `${safetyValue(/reportable/i)} reportable cases`}
       note={ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : manhours ? `${fmtCount(manhours.value)} safe man-hours` : undefined} />
-    <A3Tile region="tile-handover" label="Authority Handover" color={A3_MOCK_COLORS.planned} widget={handover}
-      value={prerequisites ? `${fmtCount(approved?.value ?? 0)} of ${fmtCount(prerequisites.value)} approved` : 'Not reported'}
-      line={(conditional || outstanding) && [conditional && `${fmtCount(conditional.value)} with conditions`, outstanding && `${fmtCount(outstanding.value)} outstanding`].filter(Boolean).join(' · ')}
-      note="Prerequisite authority approvals" />
-    <A3Tile region="tile-eot" label="EOT Approved" color={A3_MOCK_COLORS.neutral}
-      value={eot ? metricText(eot, 0) : 'Not reported'} note={eot ? undefined : 'No extension-of-time data in this reporting period'} />
+    <A3CriticalTile widget={critical} />
+    <A3HandoverTile widget={handover} wide={!eot} />
+    {eot && <A3Tile region="tile-eot" label={String(eot.label ?? 'EOT')} color={A3_MOCK_COLORS.neutral} value={metricText(eot, 0)} />}
   </div>
+}
+
+// Lists as many activities as the tile can hold at its printed size and
+// summarises the rest, so long activity names never run past the tile.
+const A3_CRITICAL_LIST_LIMIT = 12
+function A3CriticalTile({ widget }: { widget?: DashboardWidget }) {
+  const rows = contentRows(widgetContent(widget), 'rows', 'activities', 'items', 'data')
+  const ref = useRef<HTMLDivElement>(null)
+  const [count, setCount] = useState(Math.min(rows.length, A3_CRITICAL_LIST_LIMIT))
+  useLayoutEffect(() => { setCount(Math.min(rows.length, A3_CRITICAL_LIST_LIMIT)) }, [rows])
+  useLayoutEffect(() => {
+    const tile = ref.current?.closest<HTMLElement>('[data-report-region]')
+    if (tile && count > 0 && tile.scrollHeight > tile.clientHeight + 1) setCount(count - 1)
+  })
+  const shown = rows.slice(0, count)
+  return <A3Tile region="tile-critical" className="a3m-tile-critical" label={widget?.widget_title ?? 'Critical Activities'} color={A3_MOCK_COLORS.critical} widget={widget}
+    value={widget ? `${fmtCount(rows.length)} ${rows.length === 1 ? 'activity' : 'activities'}` : 'Not reported'}>
+    <div ref={ref} className="a3m-critical-fit">
+      {shown.length > 0 && <ol className="a3m-critical-list">
+        {shown.map((row, index) => <li key={index}>
+          <span>{String(row.activity_name ?? row.name ?? row.description ?? '')}</span>
+          {row.activity_id != null && <small>{String(row.activity_id)}</small>}
+        </li>)}
+      </ol>}
+      {rows.length > shown.length && <span className="a3m-tile-note">+{fmtCount(rows.length - shown.length)} more in dashboard</span>}
+    </div>
+  </A3Tile>
+}
+
+// One KPI card per KPI the widget supplies, with its own label, value and unit.
+function A3HandoverTile({ widget, wide }: { widget?: DashboardWidget; wide: boolean }) {
+  const content = widgetContent(widget)
+  const kpis = contentRows(content, 'kpis', 'items', 'cards', 'metrics')
+  return <A3Tile region="tile-handover" className={`a3m-tile-kpis${wide ? ' a3m-tile-wide' : ''}`} label={widget?.widget_title ?? 'Authority Handover'}
+    color={A3_MOCK_COLORS.planned} widget={widget} value={kpis.length ? undefined : 'Not reported'}>
+    {kpis.length > 0 && <div className="a3m-kpi-cards">
+      {kpis.map((kpi, index) => {
+        const value = numeric(kpi.value)
+        return <div key={String(kpi.key ?? kpi.kpi_id ?? index)} className="a3m-kpi-mini">
+          <span>{String(kpi.label ?? kpi.key ?? '')}</span>
+          <strong>{kpi.display_value != null ? String(kpi.display_value) : value != null ? fmtNum(value, 2) : renderCellValue(kpi.value)}
+            {kpi.unit != null && kpi.display_value == null && <small> {String(kpi.unit)}</small>}</strong>
+        </div>
+      })}
+    </div>}
+  </A3Tile>
 }
 
 function A3TradeProgress({ widget, dataDate }: { widget?: DashboardWidget; dataDate: string }) {

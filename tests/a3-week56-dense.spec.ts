@@ -61,7 +61,7 @@ function buildWidgets(scenario: Scenario) {
       { component_id: 'cumulative_planned_progress', label: 'Planned', value: 30.28, unit: '%' },
       { component_id: 'cumulative_actual_progress', label: 'Actual', value: 30.13, unit: '%' },
       { component_id: 'planned_vs_actual_variance', label: 'Variance', value: -0.15, display_value: '-0.15 pp' },
-      { component_id: 'project_duration', display_value: '514 of 960 days elapsed', duration_bar: { segments: [{ key: 'elapsed', value: 514, label: 'Elapsed' }, { key: 'remaining', value: 446, label: 'Remaining' }] } },
+      { component_id: 'project_duration', display_value: '514 of 960 days elapsed', duration_bar: { segments: [{ key: 'elapsed', days: 514, percent: 53.5, label: 'Elapsed' }, { key: 'remaining', days: 446, percent: 46.5, label: 'Remaining' }], start_marker_label: 'Start 05-Jul-2025', data_date_marker_label: '30-Nov-2026', end_marker_label: 'Finish 20-Feb-2028' } },
     ] } } },
     { widget_id: 'WGT-003', widget_title: 'Executive Schedule Position', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'forecast_completion_date', label: 'Forecast Completion', value: '2027-12-31' },
@@ -98,14 +98,15 @@ function buildWidgets(scenario: Scenario) {
       { key: 'total_reportable_cases', label: 'Total Reportable Cases', value: 1 }, { key: 'total_manhours', label: 'Total Man-Hours', value: 2153400 },
     ] }] } } },
     { widget_id: 'WGT-051', widget_title: 'Authority Handover Readiness', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
-      { key: 'prerequisite_approvals', label: 'Prerequisite approvals', value: 12, unit: 'count' },
-      { key: 'approved', label: 'Approved', value: 0, unit: 'count' },
-      { key: 'approved_with_conditions', label: 'Approved with conditions', value: 0, unit: 'count' },
-      { key: 'outstanding', label: 'Outstanding', value: 12, unit: 'count' },
+      { kpi_id: 'total_prerequisite_approvals', label: 'Total prerequisite approvals', value: 12, unit: 'approvals' },
+      { kpi_id: 'approved', label: 'Approved', value: 0, unit: 'approvals' },
+      { kpi_id: 'approved_with_conditions', label: 'Approved with conditions', value: 0, unit: 'approvals' },
+      { kpi_id: 'outstanding', label: 'Outstanding', value: 12, unit: 'approvals' },
+      { kpi_id: 'overdue', label: 'Overdue', value: 3, unit: 'approvals' },
     ] } } },
     { widget_id: 'WGT-017', widget_title: 'Critical Activities', widget_type: 'data_table', widget_ast: { content: {
       columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'activity_name', label: 'Activity' }, { key: 'total_float', label: 'Float' }],
-      rows: Array.from({ length: 9 }, (_, i) => ({ activity_id: `RM-CN-07F-AP-E1-${157 + i}`, activity_name: ['Core wall pour Level 15', 'Lift shaft formwork Level 14', 'Podium waterproofing', 'MEP risers Level 12', 'Façade brackets Level 10'][i % 5], total_float: 0 })),
+      rows: Array.from({ length: 9 }, (_, i) => ({ activity_id: `RM-CN-07F-AP-E1-${157 + i}`, activity_name: ['Core wall pour Level 15 including post-tensioning, stressing and back-propping to Level 13', 'Lift shaft formwork Level 14 with jump-form climbing and embed plate installation', 'Podium waterproofing', 'MEP risers Level 12 first-fix containment and sleeves coordination with structure', 'Façade brackets Level 10'][i % 5], total_float: 0 })),
     } } },
     { widget_id: 'WGT-014', widget_title: 'Trade Schedule Comparison', widget_type: 'trade_schedule_gantt', widget_ast: { content: {
       time_axis: { start: '2025-05-15', end: '2027-12-31' },
@@ -251,7 +252,17 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const kpiCharts = [...sheet.querySelectorAll('.a3m-kpi-card')].map(card => card.textContent ?? '')
     const trades = [...sheet.querySelectorAll('.a3m-trade-code')].map(code => code.textContent)
     const stars = [...sheet.querySelectorAll('.a3-ai-indicator')].map(star => star.closest('[data-report-region]')?.getAttribute('data-report-region'))
-    return { problems, captions, kpiCharts, trades, stars }
+    // The critical list must end inside its tile, and the duration bar must be drawn.
+    const tile = sheet.querySelector<HTMLElement>('[data-report-region="tile-critical"]')
+    const list = tile?.querySelector('.a3m-critical-fit')
+    if (tile && list && list.getBoundingClientRect().bottom > tile.getBoundingClientRect().bottom + 1) problems.push('critical list runs past its tile')
+    const track = sheet.querySelector('.a3m-duration i')?.getBoundingClientRect()
+    const fill = sheet.querySelector('.a3m-duration i b')?.getBoundingClientRect()
+    const durationShare = track && fill ? Math.round(fill.width / track.width * 1000) / 10 : 0
+    const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
+    const criticalShown = tile?.querySelectorAll('.a3m-critical-list li').length ?? 0
+    const criticalNote = tile?.querySelector('.a3m-tile-note')?.textContent ?? ''
+    return { problems, captions, kpiCharts, trades, stars, durationShare, handoverCards, criticalShown, criticalNote }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -263,4 +274,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   }
   expect(report.trades).toEqual(['ST', 'PS', 'PL', 'FC', 'HV'])
   expect(report.stars).toEqual(['risks'])
+  expect(report.durationShare).toBeCloseTo(53.5, 0)
+  expect(report.handoverCards).toEqual(['Total prerequisite approvals12 approvals', 'Approved0 approvals', 'Approved with conditions0 approvals', 'Outstanding12 approvals', 'Overdue3 approvals'])
+  expect(report.criticalShown).toBeGreaterThan(0)
+  expect(report.criticalNote).toBe(`+${9 - report.criticalShown} more in dashboard`)
 }
