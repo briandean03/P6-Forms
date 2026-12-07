@@ -4,16 +4,8 @@
 // The direct browser→n8n call times out with a Cloudflare 524 because n8n takes longer
 // than Cloudflare's 100-second connection limit to respond.
 //
-// This function:
-//   1. Validates the request body.
-//   2. Atomically inserts a lock row in dbp6_0008_widget_generation_requests.
-//      A unique constraint on (schema_name, project_id, report_id) prevents concurrent dispatches.
-//   3. Returns 202 Accepted with { request_id } immediately.
-//   4. Dispatches to n8n in the background (EdgeRuntime.waitUntil).
-//      The lock is intentionally NOT released here — n8n may still be running after
-//      a 524 or network error. The front end releases the lock via release-webhook-151-lock
-//      once it has confirmed readiness or given up.
-//
+// The function validates the request, acquires a report lock, creates a job,
+// and dispatches 151 in the background. The cron job drives 152 and 155.
 // Deploy: supabase functions deploy invoke-webhook-151 --project-ref <ref>
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -45,7 +37,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return corsResponse('Method not allowed', 405)
 
   // Parse and validate request body
-  let body: { flow_parameters?: Record<string, string> }
+  let body: { flow_parameters?: Record<string, string>; sequence_version?: number }
   try {
     body = await req.json()
   } catch {
@@ -60,7 +52,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     )
   }
 
+  const sequenceVersion = body.sequence_version ?? 1
+  if (sequenceVersion !== 1 && sequenceVersion !== 2)
+    return corsResponse('Unsupported report sequence version', 400)
+
   const pipelineRunId = p.pipeline_run_id
+  if (sequenceVersion === 2 && !pipelineRunId)
+    return corsResponse('flow_parameters.pipeline_run_id is required', 400)
   if (pipelineRunId !== undefined && (
     typeof pipelineRunId !== 'string' ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pipelineRunId)
@@ -104,6 +102,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       project_id: p.project_id,
       report_id: p.report_id,
       pipeline_run_id: pipelineRunId,
+      ...(sequenceVersion === 2 ? { sequence_version: sequenceVersion } : {}),
     })
     .select('job_id')
     .single()
@@ -118,17 +117,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Dispatch to n8n in the background.
   // fetch() does not throw for HTTP-level errors (e.g. 500, 524) — always check res.status.
-  // The lock is NOT released here regardless of n8n's response:
-  //   - On success: front end polls for readiness and then calls release-webhook-151-lock.
-  //   - On 524 / network error: n8n may still be running; releasing prematurely would allow
-  //     a duplicate dispatch.
+  // A timeout can leave 151 running. Cron can still verify the workflow's run status.
   const bg: Promise<void> = fetch(N8N_WEBHOOK_151_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ flow_parameters: p }),
-  }).then((res) => {
-    if (res.status !== 200 && res.status !== 202) {
+  }).then(async (res) => {
+    if (res.status !== 200 && res.status !== 202)
       console.error('[invoke-webhook-151] n8n returned unexpected status', res.status)
+    if (sequenceVersion !== 2) return
+    if (res.status === 200 || res.status === 202) {
+      const { error } = await supabase.from('dbp6_0008_report_jobs')
+        .update({ widget_request_accepted: true }).eq('job_id', jobId)
+      if (error) console.error('[invoke-webhook-151] could not record acceptance', error.message)
+    } else if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+      const { error } = await supabase.from('dbp6_0008_report_jobs')
+        .update({ status: 'failed', error_message: `Webhook 151 returned HTTP ${res.status}.` }).eq('job_id', jobId)
+      if (error) console.error('[invoke-webhook-151] could not record failure', error.message)
     }
   }).catch((err) => {
     // Network / Cloudflare error — n8n may still be running; do not release the lock.
@@ -137,10 +142,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Keep the edge function isolate alive until the background fetch settles.
   // Note: EdgeRuntime.waitUntil has an execution-time limit (~150 s on Supabase Edge).
-  // If n8n takes longer, the fetch may be killed, but the lock row will remain
-  // (it is never deleted here) so the front end's releaseLock call will still work.
+  // The existing lock remains in place if the request outcome is uncertain.
   // @ts-ignore — EdgeRuntime is injected by the Supabase edge runtime
   if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(bg)
 
-  return jsonResponse({ request_id: requestId, job_id: jobId }, 202)
+  return jsonResponse({ request_id: requestId, job_id: jobId, sequence_version: sequenceVersion }, 202)
 })

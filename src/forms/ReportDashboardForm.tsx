@@ -1,5 +1,5 @@
-import { formatReportText, formatReportValue } from '@/lib/reportPrecision'
-import type { Trades } from '@/types/database'
+import { formatReportNarrative, formatReportText, formatReportValue } from '@/lib/reportPrecision'
+import type { ProjectData, Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
@@ -3535,7 +3535,7 @@ function ExecutiveOverviewPage({
                                       </span>
                                     )}
                                   </div>
-                                  <p style={{ fontSize: 12, color: '#475569', margin: '0 0 4px', lineHeight: 1.4 }}>{formatReportValue(ex.description ?? '')}</p>
+                                  <p style={{ fontSize: 12, color: '#475569', margin: '0 0 4px', lineHeight: 1.4 }}>{formatReportNarrative(String(ex.description ?? ''))}</p>
                                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                     {!!ex.exception_category && (
                                       <span style={{ fontSize: 10, color: '#64748b', fontStyle: 'italic' }}>{String(ex.exception_category)}</span>
@@ -3780,12 +3780,12 @@ function ProgressAnalysisPage({ page, pageIdx, pageWidgets }: ProgressPageProps)
             <p style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', margin: 0 }}>{formatReportValue(mgmtAssess.headline)}</p>
           )}
           {!!mgmtAssess.summary && (
-            <p style={{ fontSize: 12, color: '#64748b', lineHeight: 1.55, margin: 0 }}>{formatReportValue(mgmtAssess.summary)}</p>
+            <p style={{ fontSize: 12, color: '#64748b', lineHeight: 1.55, margin: 0 }}>{formatReportNarrative(String(mgmtAssess.summary))}</p>
           )}
           {!!mgmtAssess.recommended_action && (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 2 }}>
               <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', flexShrink: 0, marginTop: 1 }}>ACTION</span>
-              <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.55, margin: 0 }}>{formatReportValue(mgmtAssess.recommended_action)}</p>
+              <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.55, margin: 0 }}>{formatReportNarrative(String(mgmtAssess.recommended_action))}</p>
             </div>
           )}
         </div>
@@ -4738,7 +4738,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       return <div className="a3-risk-list">
         {rows.slice(0, 6).map((row, index) => <div key={index}>
           {titleKey && <strong>{renderCellValue(row[titleKey])}</strong>}
-          {detailKey && <p>{renderCellValue(row[detailKey])}</p>}
+          {detailKey && <p>{formatReportNarrative(String(row[detailKey] ?? ''))}</p>}
         </div>)}
         {rows.length > 6 && <small>6 of {rows.length} items · Full register in dashboard</small>}
       </div>
@@ -4791,7 +4791,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
 const A3_SHEET_W = 1587
 const A3_SHEET_H = 1123
 
-export type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null }
+export type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null; contractValue?: number | null }
 
 const fmtDay = (value: string | Date | null | undefined) => {
   if (!value) return ''
@@ -4927,7 +4927,7 @@ function A3OverallProgress({ progress, schedule, project, dataDate }: {
   </A3Card>
 }
 
-function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | undefined }) {
+function A3SummaryTiles({ byId, contractValue }: { byId: (id: string) => DashboardWidget | undefined; contractValue?: number | null }) {
   const engineering = byId('WGT-005'), quality = byId('WGT-006'), manpower = byId('WGT-031'), payments = byId('WGT-042')
   const safety = byId('WGT-046'), handover = byId('WGT-051'), schedule = byId('WGT-003')
 
@@ -4971,7 +4971,7 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
       value={fmtCount(actualManpower?.value)} line="workers on site" note={plannedManpower && `${fmtCount(plannedManpower.value)} planned`} />
     <A3Tile region="tile-payment" label="Total Payment to Date" color={A3_MOCK_COLORS.actual} widget={payments}
       value={paymentTotal != null ? fmtMoney(paymentTotal) : 'Not reported'}
-      line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note="IPC amounts paid / certified" />
+      line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note={contractValue != null ? <>Contract value: <strong>{fmtMoney(contractValue)}</strong></> : 'IPC amounts paid / certified'} />
     <A3Tile region="tile-safety" label="Overall Safety" color={A3_MOCK_COLORS.safety} widget={safety}
       value={safety ? `${safetyValue(/^lti$|lost[ _-]?time[ _-]?injur/i)} LTI / ${safetyValue(/^lta(?:[ _-]?count)?$|(?:lost|loss)[ _-]?time[ _-]?accident/i)} LTA` : 'Not reported'}
       line={safety && `${safetyValue(/reportable/i)} reportable cases`}
@@ -5288,7 +5288,7 @@ function A3Risks({ widget }: { widget?: DashboardWidget }) {
     {shown.length ? <ol className="a3m-risk-list">
       {shown.map((row, index) => <li key={index} className={index === 0 ? 'is-first' : undefined}>
         <span className="a3m-risk-no">{String(index + 1).padStart(2, '0')}</span>
-        <div>{titleKey && <strong>{renderCellValue(row[titleKey])}</strong>}{detailKey && <p title={renderCellValue(row[detailKey])}>{renderCellValue(row[detailKey])}</p>}</div>
+        <div>{titleKey && <strong>{renderCellValue(row[titleKey])}</strong>}{detailKey && <p title={formatReportNarrative(String(row[detailKey] ?? ''))}>{formatReportNarrative(String(row[detailKey] ?? ''))}</p>}</div>
       </li>)}
     </ol> : <div className="a3-empty">No risks or areas of concern reported</div>}
     {rows.length > shown.length && <small className="a3m-more">{shown.length} of {rows.length} items · full register in dashboard</small>}
@@ -5335,7 +5335,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
     </header>
     <div className="a3m-band a3m-band-summary">
       <A3OverallProgress progress={byId('WGT-002')} schedule={byId('WGT-003')} project={project} dataDate={dataDate} />
-      <A3SummaryTiles byId={byId} />
+      <A3SummaryTiles byId={byId} contractValue={project.contractValue} />
     </div>
     <div className="a3m-band a3m-band-detail">
       <A3TradeProgress widget={byId('WGT-014')} dataDate={dataDate} />
@@ -5656,8 +5656,16 @@ async function loadA3PhotoDescriptions(schemaName: string, widgets: DashboardWid
   return descriptions
 }
 
+async function readA3ContractValue(schemaName: string, projectTextId: string, signal: AbortSignal) {
+  if (!projectTextId) return null
+  const { data } = await schemaClient(schemaName).from('dbp6_0000_projectdata')
+    .select('dgt_contractvalue').eq('dgt_projectid', projectTextId).abortSignal(signal).maybeSingle()
+    .returns<Pick<ProjectData, 'dgt_contractvalue'>>()
+  return numeric(data?.dgt_contractvalue)
+}
+
 export function OnlineA3Print({ structure, widgets, design, project, schemaName, kpis, trades, onDone }: {
-  structure: Pick<DashboardStructure, 'data_date' | 'week_num' | 'dashboard_title'> & { a3_layout?: unknown }
+  structure: Pick<DashboardStructure, 'data_date' | 'week_num' | 'dashboard_title' | 'project_id'> & { a3_layout?: unknown }
   widgets: DashboardWidget[]
   design: unknown
   project: A3ProjectInfo
@@ -5666,8 +5674,8 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
   trades: string[] | null
   onDone: (error?: string) => void
 }) {
-  const [{ descriptions, tradeNames }, setReferences] = useState(() => ({
-    descriptions: new Map<string, string>(), tradeNames: new Map<string, string>(),
+  const [{ descriptions, tradeNames, contractValue }, setReferences] = useState(() => ({
+    descriptions: new Map<string, string>(), tradeNames: new Map<string, string>(), contractValue: null as number | null,
   }))
   const tok = useMemo(() => buildTokenResolver(designObject(design)), [design])
   const layout = useMemo(() => {
@@ -5681,12 +5689,13 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
     const controller = new AbortController()
     async function run() {
       try {
-        const [descriptions, tradeNames] = await Promise.all([
+        const [descriptions, tradeNames, contractValue] = await Promise.all([
           loadA3PhotoDescriptions(schemaName, widgets, controller.signal),
           loadA3TradeNames(widgets, controller.signal),
+          readA3ContractValue(schemaName, structure.project_id ?? '', controller.signal),
         ])
         if (controller.signal.aborted) return
-        flushSync(() => setReferences({ descriptions, tradeNames }))
+        flushSync(() => setReferences({ descriptions, tradeNames, contractValue }))
         await printDashboard(controller.signal)
         if (!controller.signal.aborted) onDone()
       } catch {
@@ -5695,14 +5704,14 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
     }
     void run()
     return () => controller.abort()
-  }, [schemaName, widgets, onDone])
+  }, [schemaName, structure.project_id, widgets, onDone])
 
   return <DesignContext.Provider value={tok}>
     <DataDateContext.Provider value={structure.data_date ?? ''}>
       <A3SelectionsContext.Provider value={{ kpis, trades, tradeNames }}>
         <A3PhotoDescriptions.Provider value={descriptions}>
           <div className="dashboard-design a3-print-root" style={dashboardDesignStyle(tok.spec, tok)}>
-            <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={project} print />
+            <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={{ ...project, contractValue }} print />
           </div>
         </A3PhotoDescriptions.Provider>
       </A3SelectionsContext.Provider>
@@ -5736,8 +5745,8 @@ export function ReportDashboardForm({
   const [selectedStructureId, setSelectedStructureId] = useState<string>('')
   const [selectedStructure, setSelectedStructure] = useState<DashboardStructure | null>(null)
   const [widgets, setWidgets] = useState<DashboardWidget[]>([])
-  const [{ photoDescriptions, tradeNames }, setReferences] = useState(() => ({
-    photoDescriptions: new Map<string, string>(), tradeNames: new Map<string, string>(),
+  const [{ photoDescriptions, tradeNames, contractValue }, setReferences] = useState(() => ({
+    photoDescriptions: new Map<string, string>(), tradeNames: new Map<string, string>(), contractValue: null as number | null,
   }))
   // true until the first structure+widgets fetch settles — avoids a one-frame "No pages" flash
   const [loadingWidgets, setLoadingWidgets] = useState(true)
@@ -5851,17 +5860,18 @@ export function ReportDashboardForm({
   }, [selectedStructureId, schemaName, projectTextId, a3Mode])
 
   useEffect(() => {
-    setReferences({ photoDescriptions: new Map(), tradeNames: new Map() })
+    setReferences({ photoDescriptions: new Map(), tradeNames: new Map(), contractValue: null })
     if (!a3Mode) return
     const controller = new AbortController()
     Promise.all([
       loadA3PhotoDescriptions(schemaName, widgets, controller.signal),
       loadA3TradeNames(widgets, controller.signal),
-    ]).then(([photoDescriptions, tradeNames]) => {
-      if (!controller.signal.aborted) setReferences({ photoDescriptions, tradeNames })
+      readA3ContractValue(schemaName, projectTextId, controller.signal),
+    ]).then(([photoDescriptions, tradeNames, contractValue]) => {
+      if (!controller.signal.aborted) setReferences({ photoDescriptions, tradeNames, contractValue })
     })
     return () => controller.abort()
-  }, [a3Mode, schemaName, widgets])
+  }, [a3Mode, schemaName, projectTextId, widgets])
 
   // Parsed once per structure instead of re-deriving pages on every render
   const pages = useMemo<StructurePlanPage[]>(() => {
@@ -6022,8 +6032,8 @@ export function ReportDashboardForm({
               tradeNames,
             }}>
               <A3PhotoDescriptions.Provider value={photoDescriptions}>
-                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={project} />
-                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={project} print />
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={{ ...project, contractValue }} />
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={{ ...project, contractValue }} print />
               </A3PhotoDescriptions.Provider>
             </A3SelectionsContext.Provider>
           </div>

@@ -1,4 +1,4 @@
-import { formatReportText, formatReportValue } from '../src/lib/reportPrecision'
+import { formatReportNarrative, formatReportText, formatReportValue } from '../src/lib/reportPrecision'
 import { test, expect } from '@playwright/test'
 import { visibleWeeklyColumns, prepareWeeklyTable, prepareWeeklyChart, weeklyScheduleDelayHeadline } from '../src/lib/weeklyReportPresentation'
 import { weeklySeriesColor } from '../src/lib/weeklyReportDesign'
@@ -57,4 +57,9 @@ test('caps report decimals while preserving identifiers and short values', () =>
     .toBe('A-123.456, v1.2.345, 10.200.3.4, 2026-10-11, 8.2%, and 7.25.')
   expect(formatReportValue(52.9996)).toBe('53')
   expect(formatReportValue(7.5)).toBe('7.5')
+})
+
+test('rounds narrative quantities while keeping percentage and currency precision', () => {
+  expect(formatReportNarrative('Planned 1,073.04, variance 12.20%, planned manhours 51,505.98 and AED 125.40.'))
+    .toBe('Planned 1,073, variance 12.20%, planned manhours 51,506 and AED 125.40.')
 })

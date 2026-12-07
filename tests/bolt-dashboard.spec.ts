@@ -170,7 +170,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.getByText('Widgets without a matching section:', { exact: false })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Weekly narrative' })).toContainText(`Concrete pour week 56`)
     await expect(page.getByRole('region', { name: 'Key risks' })).toContainText('Cladding procurement')
-    await expect(page.getByRole('img', { name: 'Steel fixers: planned 25.00, actual 20.00' })).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Steel fixers: planned 25, actual 20' })).toBeVisible()
     const manpowerTrend = page.getByRole('region', { name: 'Manpower Trend', exact: true })
     await expect(manpowerTrend.locator('svg[viewBox]').first()).toBeVisible()
     const { comparisonBox, trendBox } = await manpowerTrend.evaluate(trend => {

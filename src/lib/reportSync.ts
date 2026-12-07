@@ -1,9 +1,10 @@
 export const REPORT_WEBHOOKS = [
   { id: '149',  label: 'Calculations',             url: 'https://pmc2p2c.app.n8n.cloud/webhook/5de723d8-6d7e-4439-aa88-2a13a1a45536' },
   { id: '149B', label: 'Calculations B',            url: 'https://pmc2p2c.app.n8n.cloud/webhook/0c581589-f98f-45c0-be57-a219f360731f' },
-  { id: '152',  label: 'Independent data sources', url: 'https://pmc2p2c.app.n8n.cloud/webhook/d5182053-5237-4c1a-acb2-3719de3b9d59' },
+  { id: '150',  label: 'Independent data sources', url: 'https://pmc2p2c.app.n8n.cloud/webhook/d5182053-5237-4c1a-acb2-3719de3b9d59' },
   { id: '151',  label: 'Widget generator',          url: 'https://pmc2p2c.app.n8n.cloud/webhook/c89518bf-c14f-4c4a-8711-1d506c39600c' },
-  { id: '150',  label: 'WR sections generator',     url: 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c' },
+  { id: '152',  label: 'Post-widget processing',   url: 'https://pmc2p2c.app.n8n.cloud/webhook/a6684fd3-78e4-4cc4-957a-0f7b7bdb7bad' },
+  { id: '155',  label: 'WR sections generator',     url: 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c' },
 ] as const
 
 export type SyncReport = { report_id: string; updated_at: string | null }
@@ -73,7 +74,7 @@ export async function runReportSync(options: {
       const targetUrl = step.id === '151' ? edgeFunctionUrl : step.url
 
       // The edge function requires an Authorization header (Supabase anon key).
-      // Other webhooks (149, 152, 150) go directly to n8n and need no auth header.
+      // Webhooks 149, 149B and 150 go directly to n8n.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (step.id === '151') {
         const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY
@@ -83,7 +84,7 @@ export async function runReportSync(options: {
       const response = await request(targetUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ flow_parameters: parameters }),
+        body: JSON.stringify({ flow_parameters: parameters, ...(step.id === '151' ? { sequence_version: 2 } : {}) }),
         signal,
       })
       if (response.status !== 200 && response.status !== 202) {
@@ -109,25 +110,28 @@ export async function runReportSync(options: {
 
       // ── Webhook 151: hand off to server-side orchestration ────────────────────────
       // The edge function inserts a lock row and a job row, dispatches n8n in the
-      // background, and returns { request_id, job_id } immediately. pg_cron handles
-      // the readiness polling and webhook 150 dispatch server-side.
+      // background. pg_cron handles the remaining steps after 151.
       if (step.id === '151') {
         let requestId151: string | undefined
         let jobId151: string | undefined
+        let sequenceVersion: number | undefined
         try {
-          const responseBody = await response.json() as { request_id?: string; job_id?: string }
+          const responseBody = await response.json() as { request_id?: string; job_id?: string; sequence_version?: number }
           requestId151 = responseBody.request_id
           jobId151 = responseBody.job_id
+          sequenceVersion = responseBody.sequence_version
         } catch { /* non-JSON 202 response */ }
         if (!requestId151)
           throw new Error('Edge function (invoke-webhook-151) did not return a request_id in the response body.')
         if (!jobId151)
           throw new Error('Edge function (invoke-webhook-151) did not return a job_id in the response body.')
 
+        if (sequenceVersion !== 2)
+          throw new Error('The deployed invoke-webhook-151 function does not support this report sequence.')
+
         jobId = jobId151
         options.onJobCreated?.(jobId151)
-        // No polling loop. pg_cron picks up the job row and drives 151→150 server-side.
-        // Webhook 150 will NOT be dispatched by this function — break out of the loop.
+        // The server dispatches 152 and 155 after the handoff.
         onStep(step.id, 'accepted')
         break
       }

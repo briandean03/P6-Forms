@@ -1,4 +1,4 @@
-import { formatReportText, formatReportValue } from '@/lib/reportPrecision'
+import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision'
 import { replaceSectionLink } from '@/lib/appNavigation'
 import { useState, useEffect, useMemo, useRef, createContext, useContext, useCallback } from 'react'
 import {
@@ -416,7 +416,7 @@ function EditableText({ value, onChange, multiline = false, className = '', styl
       onClick={startEdit}
       title="Click to edit"
     >
-      {value ? formatReportText(value) : <span className="italic text-gray-400">—</span>}
+      {value ? formatReportNarrative(value) : <span className="italic text-gray-400">—</span>}
       <span className="no-print absolute -top-2 -right-2 opacity-0 group-hover/et:opacity-100 transition-opacity pointer-events-none bg-blue-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-[9px]">✎</span>
     </Tag>
   )

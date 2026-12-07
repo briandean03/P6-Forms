@@ -42,6 +42,8 @@ type EditingCell = {
   field: EditableField
 } | null
 
+type ReportJobStatus = { status: string; progress: string | null; error_message: string | null; active_webhook: number | null }
+
 type WebhookStatus = 'idle' | 'loading' | 'success' | 'error'
 
 const WEBHOOKS = [
@@ -112,7 +114,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
   const [reportSyncRunning, setReportSyncRunning] = useState(false)
   const [reportSyncSteps, setReportSyncSteps] = useState<Record<string, string>>({})
   const [reportJobId, setReportJobId] = useState<string | null>(null)
-  const [reportJobStatus, setReportJobStatus] = useState<{ status: string; progress: string | null; error_message: string | null } | null>(null)
+  const [reportJobStatus, setReportJobStatus] = useState<ReportJobStatus | null>(null)
   const reportSyncAbort = useRef<AbortController | null>(null)
   useEffect(() => {
     setReportSyncRunning(false)
@@ -127,13 +129,19 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
   useEffect(() => {
     if (!reportJobId) return
 
-    function applyJobRow(row: { status: string; progress: string | null; error_message: string | null }) {
+    function applyJobRow(row: ReportJobStatus) {
       setReportJobStatus(row)
       if (row.status === 'completed') {
-        setReportSyncSteps(prev => ({ ...prev, '151': 'accepted', '150': 'accepted' }))
-        showSuccess('Report ready')
+        setReportSyncSteps(prev => ({ ...prev, '151': 'accepted', '152': 'accepted', '155': 'accepted' }))
+        showSuccess('All report webhooks accepted')
       } else if (row.status === 'failed') {
-        setReportSyncSteps(prev => ({ ...prev, '151': 'error' }))
+        setReportSyncSteps(prev => ({ ...prev, [row.active_webhook ?? 151]: 'error' }))
+      } else if (row.active_webhook) {
+        const webhook = row.active_webhook
+        setReportSyncSteps(prev => ({
+          ...prev, '151': 'accepted', '152': 'accepted',
+          [webhook]: 'waiting',
+        }))
       }
     }
 
@@ -145,7 +153,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         table: 'dbp6_0008_report_jobs',
         filter: `job_id=eq.${reportJobId}`,
       }, (payload) => {
-        applyJobRow(payload.new as { status: string; progress: string | null; error_message: string | null })
+        applyJobRow(payload.new as ReportJobStatus)
       })
       .subscribe()
 
@@ -153,7 +161,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
     // where the job reached 'completed' before the Realtime channel connected.
     supabaseClient
       .from('dbp6_0008_report_jobs')
-      .select('status, progress, error_message')
+      .select('status, progress, error_message, active_webhook')
       .eq('job_id', reportJobId)
       .single()
       .then(({ data }) => { if (data) applyJobRow(data) })
@@ -440,12 +448,15 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
     else if (e.key === 'Escape') { setReportEditingCell(null); setReportCellValue('') }
   }
 
+  const reportJobPending = reportJobId != null && reportJobStatus?.status !== 'completed' && reportJobStatus?.status !== 'failed'
   const handleReportSync = async () => {
-    if (reportSyncAbort.current || Object.values(webhookStatus).includes('loading')) return
+    if (reportJobPending || reportSyncAbort.current || Object.values(webhookStatus).includes('loading')) return
     const controller = new AbortController()
     reportSyncAbort.current = controller
     setReportSyncRunning(true)
     setReportSyncSteps({})
+    setReportJobId(null)
+    setReportJobStatus(null)
     try {
       if (!projectId || !projectTextId || !schemaName || schemaName === 'public') throw new Error('Select a project before generating reports.')
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -469,7 +480,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         onStep: (id, status) => { if (!controller.signal.aborted) setReportSyncSteps(prev => ({ ...prev, [id]: status })) },
         onJobCreated: (jobId) => { setReportJobId(jobId) },
       })
-      if (!controller.signal.aborted) showSuccess('Workflows 149, 149B and 152 accepted. Widget generation is running on the server — step 150 will fire automatically.')
+      if (!controller.signal.aborted) showSuccess('Report generation is running. The server will dispatch workflows 152 and 155.')
     } catch (error) {
       if (!controller.signal.aborted) showError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -675,7 +686,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
 
   if (loading) return <LoadingSpinner />
 
-  const anyWebhookLoading = reportSyncRunning || Object.values(webhookStatus).some(s => s === 'loading')
+  const anyWebhookLoading = reportSyncRunning || reportJobPending || Object.values(webhookStatus).some(s => s === 'loading')
 
   return (
     <div className="space-y-4">
@@ -966,30 +977,26 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
           <p className="text-sm text-gray-500 mb-4">Trigger an n8n workflow to sync project data.</p>
           <div className="p-4 rounded-lg border border-indigo-200 bg-indigo-50 space-y-2">
             <p className="text-sm font-medium">Generate weekly report and dashboard</p>
-            <p className="text-xs text-gray-600">Current project week · 149 → 149B → 152 → 151 → 150. Accepted requests may continue processing in n8n.</p>
-            {reportSyncRunning && (
-              <p className="text-xs text-gray-500">
-                Widget generation is running on the server — you can safely close this window.
-                Step 150 will run automatically when all widget outputs are confirmed.
-              </p>
+            <p className="text-xs text-gray-600">Current project week · {REPORT_WEBHOOKS.map(step => step.id).join(' → ')}. Accepted requests may continue processing in n8n.</p>
+            {reportJobPending && (
+              <p className="text-xs text-gray-500">The remaining steps run on the server. You can close this window.</p>
             )}
             <button onClick={handleReportSync} disabled={anyWebhookLoading}
               className="px-4 py-2 text-sm rounded bg-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
-              {reportSyncRunning ? 'Running report sequence…' : 'Run report sequence'}
+              {reportSyncRunning || reportJobPending ? 'Running report sequence…' : 'Run report sequence'}
             </button>
             <ol className="text-xs space-y-1" aria-live="polite">
               {REPORT_WEBHOOKS.map(step => {
                 const status = reportSyncSteps[step.id]
-                const waitLabel = step.id === '151'
-                  ? 'Dispatched; waiting for widget outputs and A3 layout'
-                  : 'Accepted; waiting for calculation report'
+                const waitLabel = step.id === '149' ? 'Accepted; waiting for calculation report' : 'Waiting for workflow'
+                const jobStep = String(reportJobStatus?.active_webhook ?? 151)
                 return (
                   <li key={step.id}>
                     {step.id}: {step.label}: {status === 'waiting' ? waitLabel : status ?? 'Not started'}
-                    {step.id === '151' && reportJobStatus?.progress && (
+                    {step.id === jobStep && reportJobStatus?.progress && (
                       <span className="block text-gray-500 pl-2">{reportJobStatus.progress}</span>
                     )}
-                    {step.id === '151' && reportJobStatus?.error_message && (
+                    {step.id === jobStep && reportJobStatus?.error_message && (
                       <span className="block text-red-500 pl-2">{reportJobStatus.error_message}</span>
                     )}
                   </li>

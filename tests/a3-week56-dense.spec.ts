@@ -8,7 +8,7 @@ import path from 'node:path'
 // other non-local request is aborted, so no live data or webhooks are touched.
 
 const SUPABASE = 'https://sample.supabase.co'
-const project = { dgt_dbp6bd00projectdataid: 'uuid', dgt_projectid: 'P56', dgt_projectname: 'Radiant Marina Towers, Reem Island, Abu Dhabi, UAE', dgt_projectstartdate: '2025-05-15', dgt_projectenddate: '2027-12-31' }
+const project = { dgt_dbp6bd00projectdataid: 'uuid', dgt_projectid: 'P56', dgt_contractvalue: 240345678.95, dgt_projectname: 'Radiant Marina Towers, Reem Island, Abu Dhabi, UAE', dgt_projectstartdate: '2025-05-15', dgt_projectenddate: '2027-12-31' }
 
 const photoSvg = (w: number, h: number, fill: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${fill}"/><path d="M0 ${h} L${w / 2} ${h / 3} L${w} ${h}Z" fill="#00000033"/></svg>`
@@ -260,9 +260,12 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   expect(pdfText).toContain(plain(`3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted`))
   expect(pdfText).toContain(plain(scenario.name === 'week56' ? '2,257 activities' : '2,258 activities'))
   expect(pdfText).toContain(plain('Block Works (m²)'))
-  expect(pdf.text).toContain('1,073.04')
+  expect(pdf.text).toContain('1,073')
+  expect(pdf.text).not.toContain('1,073.04')
   expect(pdf.text).toContain('12.20%')
-  expect(pdf.text).toContain('51,505.98')
+  expect(pdf.text).toContain('51,506')
+  expect(pdf.text).not.toContain('51,505.98')
+  expect(pdf.text).toMatch(/Contract value:\s*240,345,678.95/i)
   expect(pdf.text).not.toContain('12.2045%')
   expect(pdfText).not.toContain(plain('Plumbing (m)'))
   expect(pdfText).toContain(plain('Engineering Submissions Status by Transmittal Type'))
