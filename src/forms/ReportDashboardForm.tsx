@@ -4531,12 +4531,14 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   const isKpiComparison = ['WGT-038', 'WGT-039', 'WGT-040'].includes(widget.widget_id ?? '')
   const selectedData = isKpiComparison && kpis !== null ? allData.filter(row => kpis.includes(kpiNameOf(row))) : allData
   const weekly = type.includes('bar_chart') && /period|week/.test(String(c.category_field ?? ''))
-  const data = weekly ? selectedData.slice(-9) : selectedData
+  const isKpiQuantity = widget.widget_id === 'WGT-039' || widget.widget_id === 'WGT-040'
+  const data = isKpiQuantity ? selectedData.slice(0, A3_KPI_QUANTITY_LIMIT)
+    : weekly ? selectedData.slice(-9) : selectedData
   const xKey = String(c.category_field ?? c.x_key ?? c.x_axis ?? (isKpiComparison ? 'kpi_key' : widget.widget_id === 'WGT-032' ? 'resource_name' : 'category'))
   const normalisedSeries = useNormalisedSeries(c, xKey)
   const series = widget.widget_id === 'WGT-032' && allData.some(row => 'planned_manpower' in row || 'actual_manpower' in row)
     ? [{ key: 'planned_manpower', label: 'Planned' }, { key: 'actual_manpower', label: 'Actual' }]
-    : normalisedSeries
+    : isKpiQuantity ? normalisedSeries.slice(0, 2) : normalisedSeries
   const categoryLabels = new Map(data.map(row => [String(row[xKey]), row.kpi_name ?? row.kpi_label ?? row[xKey]]))
   const empty = (c.empty_state ?? {}) as { heading?: string; message?: string }
   const noData = <div className="a3-empty"><strong>{empty.heading ?? 'No data available'}</strong>{empty.message && <span>{empty.message}</span>}</div>
@@ -5078,7 +5080,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
     : <div className="a3m-trades">
       <div className="a3m-trades-head">
         <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
-        <span className="a3m-trades-pct-head">Planned start / finish · %</span>
+        <span className="a3m-trades-pct-head">Planned dates · %</span>
       </div>
       {timeline && <div className="a3m-trades-axis">
         <span>{month.format(start)}</span><span>{month.format(end)}</span>
@@ -5097,7 +5099,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
               <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
                 {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
               </i>
-              <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{displayDate(plannedDate)}</span>
+              <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{isPlanned ? 'Plan start' : 'Plan finish'} {displayDate(plannedDate)}</span>
               <span className="a3m-trade-pct" aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>
             </div>
           })}
@@ -5222,11 +5224,17 @@ function A3ManpowerTrades({ summary, resources }: { summary?: DashboardWidget; r
   </A3Card>
 }
 
-function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string }) {
+// Two series per KPI and eight individual bars per chart.
+const A3_KPI_QUANTITY_LIMIT = 4
+
+function A3KpiChart({ widget, note, kpiOrder }: { widget?: DashboardWidget; note?: string; kpiOrder: string[] }) {
   const { kpis } = useContext(A3SelectionsContext)
   const content = widgetContent(widget)
   const allRows = contentRows(content, 'data')
-  const rows = kpis !== null ? allRows.filter(row => kpis.includes(kpiNameOf(row))) : allRows
+  const selected = kpis !== null ? allRows.filter(row => kpis.includes(kpiNameOf(row))) : [...allRows]
+  const ranks = new Map((kpis ?? kpiOrder).map((key, index) => [key, index]))
+  const rank = (row: Record<string, unknown>) => ranks.get(kpiNameOf(row)) ?? ranks.size
+  const rows = selected.sort((a, b) => rank(a) - rank(b)).slice(0, A3_KPI_QUANTITY_LIMIT)
   const xKey = String(content.category_field ?? 'kpi_key')
   const series = useNormalisedSeries(content, xKey).slice(0, 2)
   const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
@@ -5263,6 +5271,7 @@ function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string 
           </BarChart>
         </ResponsiveContainer>
       </div>}
+    {selected.length > rows.length && <p className="a3m-card-note">Showing {rows.length} of {selected.length} KPIs</p>}
     {note && <p className="a3m-card-note">{note}</p>}
   </A3Card>
 }
@@ -5310,6 +5319,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
   widgetById: Record<string, DashboardWidget>; dataDate: string; weekNum: string | number; title: string; reportType: string; project: A3ProjectInfo
 }) {
   const byId = (id: string) => widgetById[id]
+  const kpiOrder = contentRows(widgetContent(byId('WGT-039')), 'data').map(kpiNameOf)
   const week = reportingWeek(dataDate)
   const projectRange = project.startDate && project.finishDate ? `${fmtDay(project.startDate)} – ${fmtDay(project.finishDate)}` : ''
   return <div className="a3-sheet">
@@ -5335,8 +5345,8 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
     </div>
     <div className="a3m-band a3m-band-analysis">
       <div className="a3m-kpi-pair">
-        <A3KpiChart widget={byId('WGT-039')} note="Cumulative quantity to data date (source units per KPI)" />
-        <A3KpiChart widget={byId('WGT-040')} />
+        <A3KpiChart widget={byId('WGT-039')} kpiOrder={kpiOrder} note="Cumulative quantity to data date (source units per KPI)" />
+        <A3KpiChart widget={byId('WGT-040')} kpiOrder={kpiOrder} />
       </div>
       <A3Risks widget={byId('WGT-021')} />
       <A3Photos widget={byId('WGT-044')} />

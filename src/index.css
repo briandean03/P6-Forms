@@ -855,7 +855,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 
 .a3m-band { display: grid; gap: 12px; min-height: 0; }
 .a3m-band-summary { grid-template-columns: minmax(0, 149fr) minmax(0, 247fr); }
-.a3m-band-detail { grid-template-columns: minmax(0, 75.5fr) minmax(0, 69fr) minmax(0, 108fr) minmax(0, 134fr); }
+.a3m-band-detail { grid-template-columns: minmax(0, 90fr) minmax(0, 69fr) minmax(0, 108fr) minmax(0, 119.5fr); }
 .a3m-band-analysis { grid-template-columns: minmax(0, 148fr) minmax(0, 112fr) minmax(0, 128fr); }
 
 .a3m-card {
@@ -923,7 +923,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trades { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; justify-content: space-between; padding-bottom: 3px; }
 .a3m-trades-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; }
 .a3m-trades-pct-head { font-size: 8.5px; color: #77738d; white-space: nowrap; }
-.a3m-trades { --a3m-trade-name-width: 70px; --a3m-trade-date-width: 64px; --a3m-trade-pct-width: 28px; }
+.a3m-trades { --a3m-trade-name-width: 80px; --a3m-trade-date-width: 88px; --a3m-trade-pct-width: 28px; }
 .a3m-trades-axis { display: flex; justify-content: space-between; margin-left: calc(var(--a3m-trade-name-width) + 5px); margin-right: calc(var(--a3m-trade-date-width) + var(--a3m-trade-pct-width) + 8px); font-size: 8px; color: #77738d; }
 .a3m-trade-row { display: grid; grid-template-columns: var(--a3m-trade-name-width) minmax(0, 1fr); align-items: center; gap: 5px; }
 .a3m-trade-name { font-size: 9px; font-weight: 600; color: #2f2c41; line-height: 1.1; overflow-wrap: anywhere; }
@@ -932,7 +932,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trade-line i { position: relative; display: block; height: 6px; background: #f1eff7; border-radius: 999px; }
 .a3m-trade-line b { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
 .a3m-trade-dd { position: absolute; top: -1px; bottom: -1px; width: 1px; background: #24252d; }
-.a3m-trade-dates { font-size: 7.5px; line-height: 1.1; text-align: right; color: #625f73; white-space: nowrap; }
+.a3m-trade-dates { font-size: 8px; line-height: 1.1; text-align: right; color: #625f73; white-space: nowrap; }
 .a3m-trade-pct { font-size: 8.5px; line-height: 1.1; text-align: right; color: #66569a; white-space: nowrap; }
 .a3m-trade-line[data-series="actual"] .a3m-trade-pct { color: #3b7d5f; font-weight: 700; }
 

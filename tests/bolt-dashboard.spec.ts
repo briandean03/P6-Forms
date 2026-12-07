@@ -6,7 +6,7 @@ const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-0000000000
 const url = `/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`
 const structures = [56, 55].map(week => ({
   is_approved: true, created_at: '2026-11-27T04:00:00Z', id: week, structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week, data_date: week === 56 ? '2026-10-12' : '2026-10-05', dashboard_title: `Construction intelligence week ${week}`, structure_version: '1', design_id: `d${week}`,
-  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-032', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
+  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
 }))
 
 for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt dashboard: ${mode}`, async ({ page }, testInfo) => {
@@ -102,6 +102,10 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         widgets.push({ widget_id: 'WGT-032', widget_type: 'grouped_bar_chart', widget_title: 'Manpower comparison', content: {
           data: [{ resource_name: 'Steel fixers', planned_manpower: 25, actual_manpower: 20 }],
         } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-033', widget_type: 'line_chart', widget_title: 'Manpower Trend', content: {
+          category_field: 'period_end', series: [{ name: 'Actual Manpower', value_field: 'actual' }],
+          data: [{ period_end: '2026-10-01', actual: 20 }, { period_end: '2026-10-12', actual: 24 }],
+        } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-009', widget_type: 'line_chart', widget_title: 'Weekly planned actual', content: {
           category_field: 'period_end', series: [{ name: 'Actual', value_field: 'actual_pp' }], data: [{ period_end: '2026-10-01', actual_pp: 1 }, { period_end: '2026-10-12', actual_pp: 2 }],
         } } as typeof widgets[number])
@@ -167,6 +171,14 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.getByRole('region', { name: 'Weekly narrative' })).toContainText(`Concrete pour week 56`)
     await expect(page.getByRole('region', { name: 'Key risks' })).toContainText('Cladding procurement')
     await expect(page.getByRole('img', { name: 'Steel fixers: planned 25.000, actual 20.000' })).toBeVisible()
+    const comparison = page.getByRole('region', { name: 'Planned vs Actual Manpower by Resource - Current Week', exact: true })
+    const manpowerTrend = page.getByRole('region', { name: 'Manpower Trend', exact: true })
+    await expect(manpowerTrend.locator('svg[viewBox]').first()).toBeVisible()
+    const comparisonBox = (await comparison.boundingBox())!
+    const trendBox = (await manpowerTrend.boundingBox())!
+    expect(trendBox.y).toBeGreaterThanOrEqual(comparisonBox.y + comparisonBox.height)
+    expect(Math.abs(trendBox.width - comparisonBox.width)).toBeLessThan(2)
+    expect(trendBox.height).toBeLessThan(300)
     for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) await expect(page.getByRole('region', { name: `Hidden ${id}` })).toHaveCount(0)
     const rectangles = await Promise.all(['Weekly planned actual', 'Weekly variance', 'Phase width check', 'Trade schedule width check'].map(title =>
       page.getByRole('region', { name: title, exact: true }).evaluate(card => {

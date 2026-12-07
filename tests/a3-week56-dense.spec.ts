@@ -295,7 +295,7 @@ test('Print report exports the selected online week as a single A3 page', async 
   expect(pdf.text).toMatch(/Week\s*55/i)
   expect(pdf.text).toMatch(/As of 04 Oct 2026/i)
   expect(pdf.text).not.toMatch(/Week\s*56/i)
-  expect(pdf.text).toContain('Engineering Submissions Status by Transmittal Type')
+  expect(pdf.text).toMatch(/Engineering Submissions Status by Transmittal\s+Type/)
   expect(pdf.text.replace(/\s/g, '')).not.toContain('Plumbing(m)')
   expect(pdfBytes.toString('latin1')).toMatch(/\/MediaBox\s*\[0 0 119[01](?:\.\d+)? 84[12](?:\.\d+)?\]/)
 })
@@ -324,7 +324,13 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const photoHeights = [...sheet.querySelectorAll('.a3m-photo-grid img')].map(img => Math.round(img.getBoundingClientRect().height))
     if (new Set(photoHeights).size !== 1) problems.push(`unequal thumbnails ${photoHeights.join(',')}`)
     const captions = [...sheet.querySelectorAll('.a3m-photo-caption')].map(caption => caption.textContent ?? '')
-    const kpiCharts = [...sheet.querySelectorAll('.a3m-kpi-card')].map(card => card.textContent ?? '')
+    const kpiCards = [...sheet.querySelectorAll('.a3m-kpi-card')]
+    const kpiCharts = kpiCards.map(card => card.textContent ?? '')
+    const kpiCategories = kpiCards.map(card => [...card.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick')].map(tick => tick.textContent))
+    const kpiBars = kpiCards.map(card => card.querySelectorAll('.recharts-bar-rectangle').length)
+    const detailBand = sheet.querySelector('.a3m-band-detail')?.getBoundingClientRect()
+    const tradeCard = sheet.querySelector('.a3m-trade-card')?.getBoundingClientRect()
+    if (detailBand && tradeCard && tradeCard.width / detailBand.width < 0.22) problems.push('trade panel too narrow')
     const trades = [...sheet.querySelectorAll('.a3m-trade-name')].map(name => name.textContent)
     const firstTrade = sheet.querySelector('.a3m-trade-row')?.textContent ?? ''
     const tradeId = sheet.querySelector('.a3m-trade-card .a3m-widget-id')?.textContent
@@ -343,7 +349,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tileText = (id: string) => (sheet.querySelector<HTMLElement>(`[data-report-region="${id}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
     const tiles = Object.fromEntries(['tile-engineering', 'tile-quality', 'tile-safety', 'tile-critical'].map(id => [id, tileText(id)]))
     const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
-    return { problems, captions, kpiCharts, trades, firstTrade, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
+    return { problems, captions, kpiCharts, kpiCategories, kpiBars, trades, firstTrade, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -352,11 +358,15 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   for (const chart of report.kpiCharts) {
     expect(chart).toContain('Block Works')
     expect(chart).not.toContain('Plumbing (m)')
+    expect(chart).toContain('Showing 4 of 11 KPIs')
   }
   expect(report.trades).toEqual(scenario.name === 'week56'
     ? ['Structural Works', 'Masonry Block Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'Wooden Doors & Joinery', 'HVAC']
     : ['Structural Works', ...TRADES.slice(1).map(([code, name]) => code === 'WD' ? 'Wooden Doors & Joinery' : code === 'MS' ? 'Masonry Block Works' : name)])
-  expect(report.firstTrade).toContain('1 Jun 2558%30 Nov 2659%')
+  expect(report.kpiCategories[0]).toHaveLength(4)
+  expect(report.kpiCategories[1]).toEqual(report.kpiCategories[0])
+  expect(report.kpiBars.every(count => count > 0 && count <= 8)).toBe(true)
+  expect(report.firstTrade).toContain('Plan start 1 Jun 2558%Plan finish 30 Nov 2659%')
   expect(report.firstTrade).not.toContain('10 Jun 25')
   expect(report.tradeId).toBe('WGT-014')
   expect(report.phases).toEqual(['General', 'Engineering', 'Construction', 'Handover', 'Authorities', 'Testing & Commissioning'])

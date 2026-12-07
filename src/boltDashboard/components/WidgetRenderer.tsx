@@ -1584,6 +1584,7 @@ export function WidgetRenderer({
             series={series}
             categoryField={isWgt9 ? "period_end" : cat}
             showPointLabels={widget.widget_id === "WGT-008" || isWgt9}
+            height={widget.widget_id === "WGT-033" ? 180 : undefined}
             showDots={!isWgt9}
             pointLabelSize={isWgt9 ? 10 : undefined}
             defaultBefore={isWgt9 ? 3 : 12}
