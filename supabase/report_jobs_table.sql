@@ -1,7 +1,8 @@
 -- Run this in the Supabase SQL editor (or as a migration) before deploying invoke-webhook-151.
--- Creates the report job status table for server-side orchestration of webhook 151 + 150.
--- pg_cron polls this table every 30 s, checks widget/structure readiness,
--- calls webhook 150, and updates the status. React subscribes via Realtime.
+-- Creates the report job table and runs workflows 152 and 155 after widget generation.
+-- React subscribes to job progress via Realtime.
+-- Where dbp6_reporting_flow_status exists, workflows 151 and 152 must write
+-- their terminal status with the incoming pipeline_run_id and flow codes wb151/wb152.
 
 BEGIN;
 
@@ -23,7 +24,11 @@ CREATE TABLE IF NOT EXISTS public.dbp6_0008_report_jobs (
 
 -- Existing jobs and requests from earlier frontends may have no run ID.
 ALTER TABLE public.dbp6_0008_report_jobs
-  ADD COLUMN IF NOT EXISTS pipeline_run_id uuid;
+  ADD COLUMN IF NOT EXISTS pipeline_run_id uuid,
+  ADD COLUMN IF NOT EXISTS sequence_version smallint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS widget_request_accepted boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS active_webhook smallint,
+  ADD COLUMN IF NOT EXISTS webhook_request_id bigint;
 
 ALTER TABLE public.dbp6_0008_report_jobs ENABLE ROW LEVEL SECURITY;
 
@@ -67,13 +72,9 @@ $$;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- Postgres function called by pg_cron every 30 seconds.
--- Checks widget/structure readiness for all pending/running jobs,
--- calls webhook 150 when ready, marks the job completed, and releases the lock.
---
--- Requires the pg_net extension (enabled by default on Supabase).
--- Uses dynamic SQL (EXECUTE ... USING) to query per-project schemas.
--- ─────────────────────────────────────────────────────────────────────────────
+-- pg_cron checks workflow results and dispatches each follow-up once.
+-- Version 1 jobs already called the independent data workflow in the browser.
+-- They still reach the sections generator at the same URL, now named 155.
 
 CREATE OR REPLACE FUNCTION public.process_pending_report_jobs()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
@@ -85,7 +86,16 @@ DECLARE
   widgets_done  bool;
   layout_done   bool;
   progress_text text;
-  webhook_150   text := 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c';
+  widgets_refreshed bool;
+  tracking_schema text;
+  widget_status text;
+  followup_status text;
+  http_status int;
+  http_error text;
+  request_body jsonb;
+  dispatched_request_id bigint;
+  webhook_152 constant text := 'https://pmc2p2c.app.n8n.cloud/webhook/a6684fd3-78e4-4cc4-957a-0f7b7bdb7bad';
+  webhook_155 constant text := 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c';
 BEGIN
   FOR job IN
     SELECT * FROM public.dbp6_0008_report_jobs
@@ -97,6 +107,74 @@ BEGIN
     UPDATE public.dbp6_0008_report_jobs
     SET status = 'running', updated_at = now()
     WHERE job_id = job.job_id;
+
+    request_body := jsonb_build_object('flow_parameters', jsonb_strip_nulls(jsonb_build_object(
+      'schema', job.schema_name, 'project_id', job.project_id,
+      'report_id', job.report_id::text, 'pipeline_run_id', job.pipeline_run_id
+    )));
+
+    IF job.sequence_version = 2 THEN
+      IF job.created_at < now() - interval '30 minutes' THEN
+        UPDATE public.dbp6_0008_report_jobs
+        SET status = 'failed', error_message = format('Timed out waiting for webhook %s.', coalesce(job.active_webhook, 151)),
+            updated_at = now()
+        WHERE job_id = job.job_id;
+        CONTINUE;
+      END IF;
+
+      tracking_schema := CASE
+        WHEN to_regclass(format('%I.dbp6_reporting_flow_status', job.schema_name)) IS NOT NULL THEN job.schema_name
+      END;
+      widget_status := NULL;
+      followup_status := NULL;
+      IF tracking_schema IS NOT NULL THEN
+        EXECUTE format($q$
+          SELECT max(status) FILTER (WHERE lower(flow_code) IN ('wb151', '151')),
+                 max(status) FILTER (WHERE lower(flow_code) IN ('wb152', '152'))
+          FROM %I.dbp6_reporting_flow_status
+          WHERE pipeline_run_id = $1 AND project_id = $2
+        $q$, tracking_schema)
+        INTO widget_status, followup_status USING job.pipeline_run_id, job.project_id;
+      END IF;
+
+      IF (job.active_webhook IS NULL AND widget_status IN ('failed', 'cancelled'))
+        OR (job.active_webhook = 152 AND followup_status IN ('failed', 'cancelled')) THEN
+        UPDATE public.dbp6_0008_report_jobs
+        SET status = 'failed', error_message = format('Workflow %s reported %s.',
+              coalesce(job.active_webhook, 151), CASE WHEN job.active_webhook = 152 THEN followup_status ELSE widget_status END),
+            updated_at = now()
+        WHERE job_id = job.job_id;
+        CONTINUE;
+      END IF;
+
+      IF job.webhook_request_id IS NOT NULL THEN
+        SELECT status_code, coalesce(error_msg, CASE WHEN timed_out THEN 'Request timed out' END)
+        INTO http_status, http_error
+        FROM net._http_response WHERE id = job.webhook_request_id;
+
+        -- An acknowledged or timed-out request can still be processing in n8n.
+        -- An explicit workflow result takes precedence for 152.
+        IF NOT (job.active_webhook = 152 AND followup_status IS NOT DISTINCT FROM 'completed') THEN
+          IF (http_error IS NOT NULL OR (http_status IS NOT NULL AND http_status NOT IN (200, 202)))
+            AND (job.active_webhook = 155 OR (http_error IS NULL AND http_status <> 524) OR tracking_schema IS NULL) THEN
+            UPDATE public.dbp6_0008_report_jobs
+            SET status = 'failed', error_message = format('Webhook %s: %s.', job.active_webhook,
+                  coalesce(http_error, 'HTTP ' || http_status)), updated_at = now()
+            WHERE job_id = job.job_id;
+            CONTINUE;
+          END IF;
+          IF http_status IS NULL OR http_status NOT IN (200, 202) THEN CONTINUE; END IF;
+          IF job.active_webhook = 152 AND tracking_schema IS NOT NULL THEN CONTINUE; END IF;
+        END IF;
+
+        IF job.active_webhook = 155 THEN
+          UPDATE public.dbp6_0008_report_jobs
+          SET status = 'completed', progress = 'Webhook 155 accepted.', updated_at = now()
+          WHERE job_id = job.job_id;
+          CONTINUE;
+        END IF;
+      END IF;
+    END IF;
 
     -- ── Expected widget IDs from approved structure_plan ──────────────────────
     -- structure_plan may be stored as a JSONB object or as a JSON-encoded string.
@@ -139,8 +217,12 @@ BEGIN
     BEGIN
       EXECUTE format(
         $q$
-          SELECT COUNT(*)::int
-          FROM   %I.dbp6_0008_dashboard_widgets
+          SELECT COUNT(DISTINCT w.widget_id)::int,
+                 coalesce(bool_or(greatest(
+                   (to_jsonb(w)->>'updated_at')::timestamptz,
+                   (to_jsonb(w)->>'created_at')::timestamptz
+                 ) >= $3), false)
+          FROM   %I.dbp6_0008_dashboard_widgets w
           WHERE  report_id = $1
             AND  widget_id = ANY($2)
             AND  processing_status = 'validated'
@@ -148,10 +230,29 @@ BEGIN
             AND  widget_ast::text NOT IN ('null', '{}', '""')
         $q$,
         job.schema_name
-      ) INTO widget_count USING job.report_id, expected_ids;
+      ) INTO widget_count, widgets_refreshed USING job.report_id, expected_ids, job.created_at;
     EXCEPTION WHEN OTHERS THEN
       widget_count := 0;
+      widgets_refreshed := false;
     END;
+
+    widgets_done := widget_count = array_length(expected_ids, 1);
+    IF job.sequence_version = 2 AND job.active_webhook IS NULL THEN
+      IF NOT widgets_done OR NOT (widget_status IS NOT DISTINCT FROM 'completed'
+        OR (tracking_schema IS NULL AND job.widget_request_accepted AND widgets_refreshed)) THEN
+        UPDATE public.dbp6_0008_report_jobs
+        SET progress = 'Waiting for webhook 151 and validated widgets.', updated_at = now()
+        WHERE job_id = job.job_id;
+        CONTINUE;
+      END IF;
+
+      dispatched_request_id := net.http_post(url := webhook_152, body := request_body, timeout_milliseconds := 30000);
+      UPDATE public.dbp6_0008_report_jobs
+      SET active_webhook = 152, webhook_request_id = dispatched_request_id,
+          progress = 'Webhook 152 dispatched.', updated_at = now()
+      WHERE job_id = job.job_id;
+      CONTINUE;
+    END IF;
 
     -- ── A3 layout: check dashboard_context.report_id ──────────────────────────
     -- a3_layout may be stored as a JSONB object or as a JSON-encoded string.
@@ -174,7 +275,6 @@ BEGIN
       layout_rid := NULL;
     END;
 
-    widgets_done := widget_count = array_length(expected_ids, 1);
     layout_done  := layout_rid = job.report_id::text;
 
     progress_text := format(
@@ -188,32 +288,13 @@ BEGIN
     SET progress = progress_text, updated_at = now()
     WHERE job_id = job.job_id;
 
-    -- ── When both conditions met: call webhook 150 and complete the job ────────
     IF widgets_done AND layout_done THEN
-      -- pg_net is available on all Supabase projects.
-      -- net.http_post is fire-and-forget (the response is stored in net._http_response).
-      -- body is jsonb (not text); Content-Type: application/json is the default.
-      PERFORM net.http_post(
-        url                  := webhook_150,
-        body                 := jsonb_build_object(
-                                  'flow_parameters', jsonb_strip_nulls(jsonb_build_object(
-                                    'schema',          job.schema_name,
-                                    'project_id',      job.project_id,
-                                    'report_id',       job.report_id::text,
-                                    'pipeline_run_id', job.pipeline_run_id
-                                  ))
-                                ),
-        timeout_milliseconds := 30000
-      );
-
+      dispatched_request_id := net.http_post(url := webhook_155, body := request_body, timeout_milliseconds := 30000);
       UPDATE public.dbp6_0008_report_jobs
-      SET status = 'completed', updated_at = now()
+      SET active_webhook = 155, webhook_request_id = dispatched_request_id,
+          status = CASE WHEN job.sequence_version = 1 THEN 'completed' ELSE 'running' END,
+          progress = 'Webhook 155 dispatched.', updated_at = now()
       WHERE job_id = job.job_id;
-
-      -- Lock row cleanup intentionally omitted: deleting the lock row cascades
-      -- (ON DELETE CASCADE) into the job row, preventing React from reading the
-      -- 'completed' status via Realtime. The lock row stays; the UNIQUE constraint
-      -- on (schema_name, project_id, report_id) still prevents duplicate dispatches.
     END IF;
 
   END LOOP;

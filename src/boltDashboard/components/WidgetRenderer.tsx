@@ -1,4 +1,4 @@
-import { formatReportValue } from '@/lib/reportPrecision';
+import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
 import { preferredWidgetSpan, widgetSpanClass } from '../utils/widgetLayout';
 import { repeatsAcrossFloors } from '../utils/repeatingFloors';
 import { MajorExceptionsPanel } from "./MajorExceptionsPanel";
@@ -91,6 +91,9 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
             : null;
         const display = k.display as Rec | undefined;
         const label = String(k.label ?? k.key ?? "").toLowerCase();
+        const formatKpiValue = widgetId === "WGT-031" && k.unit !== "%" && !label.includes("%")
+          ? (value: unknown) => formatReportNarrative(String(value))
+          : formatReportValue;
         const isOutstanding = isWgt051 && label.includes("outstanding");
         const isOverdue = isWgt051 && label.includes("overdue");
         const cardPadding = isWgt051 ? "p-3" : "p-4";
@@ -126,7 +129,7 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
               className={`font-semibold tabular-nums break-words ${isWgt051 ? "text-[24px] leading-7" : "text-[28px] leading-8"}`}
               style={{ color: theme.colors.text_primary, letterSpacing: "-0.02em", overflowWrap: "anywhere" }}
             >
-              {formatReportValue(k.display_value ?? display?.value ?? formatCellValue(k.value, k.data_type))}
+              {formatKpiValue(k.display_value ?? display?.value ?? formatCellValue(k.value, k.data_type))}
               {k.unit && !k.display_value && !display?.value && k.unit !== "%" ? (
                 <span className="inline-block whitespace-nowrap text-[12px] font-semibold ml-0.5" style={{ color: theme.colors.muted_text }}>
                   {k.unit}
@@ -180,12 +183,12 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
             {typeof k.comparison_value === "number" && !display?.comparison_value && (
               <span className="text-[11px] font-medium tabular-nums leading-4 break-words" style={{ color: theme.colors.text_secondary }}>
                 {String(k.comparison_label ?? "Previous")}{" "}
-                {formatReportValue(k.comparison_display_value ?? formatCellValue(k.comparison_value, k.data_type))}
+                {formatKpiValue(k.comparison_display_value ?? formatCellValue(k.comparison_value, k.data_type))}
               </span>
             )}
             {display?.comparison_value && (
               <span className="text-[11px] font-medium tabular-nums leading-4 break-words" style={{ color: theme.colors.text_secondary }}>
-                {String(k.comparison_label ?? "Previous")} {formatReportValue(display.comparison_value)}
+                {String(k.comparison_label ?? "Previous")} {formatKpiValue(display.comparison_value)}
               </span>
             )}
             {k.status && (
@@ -254,7 +257,7 @@ function Observations({ theme, notes }: { theme: ThemeTokens; notes: string[] })
           <span className="shrink-0" style={{ color: theme.colors.planned }}>
             •
           </span>
-          <span className="min-w-0">{formatReportValue(n)}</span>
+          <span className="min-w-0">{formatReportNarrative(String(n))}</span>
         </li>
       ))}
     </ul>
@@ -445,7 +448,7 @@ export function WidgetRenderer({
             {(c.notes as string[]).map((n, i) => (
               <li key={i} className="text-[12px] leading-5 flex gap-2" style={{ color: theme.colors.text_secondary }}>
                 <span className="shrink-0" style={{ color: theme.colors.planned }}>•</span>
-                <span>{formatReportValue(n)}</span>
+                <span>{formatReportNarrative(String(n))}</span>
               </li>
             ))}
           </ul>
@@ -1586,6 +1589,7 @@ export function WidgetRenderer({
             categoryField={isWgt9 ? "period_end" : cat}
             showPointLabels={widget.widget_id === "WGT-008" || isWgt9}
             height={widget.widget_id === "WGT-033" ? 180 : undefined}
+            wholeNumbers={widget.widget_id === "WGT-033"}
             showDots={!isWgt9}
             pointLabelSize={isWgt9 ? 10 : undefined}
             defaultBefore={isWgt9 ? 3 : 12}

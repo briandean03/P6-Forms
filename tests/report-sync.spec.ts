@@ -32,7 +32,7 @@ function fixture(status = 202) {
       fetchRequest: (async (url, init) => {
         calls.push({ url: new URL(String(url)), init })
         const isEdgeFn = String(url) === EDGE_FN_URL
-        const body = isEdgeFn ? JSON.stringify({ request_id: 'req-1', job_id: 'job-1' }) : 'result'
+        const body = isEdgeFn ? JSON.stringify({ request_id: 'req-1', job_id: 'job-1', sequence_version: 2 }) : 'result'
         return new Response(body, { status })
       }) as typeof fetch,
     },
@@ -46,11 +46,12 @@ test('restores the project, tab and schema from a section deep link', () => {
   expect(readAppLocation(new URL('https://example.com/'), ['dashboard']).view).toBe('home')
 })
 
-test('shares one run UUID across 149/149B/152/151 and generates a new UUID on rerun', async () => {
+test('shares one run UUID across 149/149B/150/151 and generates a new UUID on rerun', async () => {
   const f = fixture()
   expect(await runReportSync(f.options)).toEqual({ reportId: 'r54', jobId: 'job-1' })
   // Webhook 151 goes to the edge function URL, not the n8n URL.
-  // Webhook 150 is NOT dispatched by the browser — pg_cron handles it server-side.
+  // Webhooks 152 and 155 are dispatched by pg_cron.
+  expect(REPORT_WEBHOOKS.map(step => step.id)).toEqual(['149', '149B', '150', '151', '152', '155'])
   expect(f.calls.map(call => call.url.toString())).toEqual([
     ...REPORT_WEBHOOKS.slice(0, 3).map(step => step.url),
     EDGE_FN_URL,
@@ -62,7 +63,7 @@ test('shares one run UUID across 149/149B/152/151 and generates a new UUID on re
     expect(call.url.search).toBe('')
     expect(JSON.parse(String(call.init?.body))).toEqual({ flow_parameters: {
       schema: 'other_project', project_id: 'P2', pipeline_run_id: pipelineRunId, ...(index ? { report_id: 'r54' } : {}),
-    } })
+    }, ...(index === 3 ? { sequence_version: 2 } : {}) })
   }
   for (const call of f.calls.slice(0, 3)) {
     expect((call.init?.headers as Record<string, string>)?.['Authorization']).toBeUndefined()
@@ -92,14 +93,14 @@ test('does not start a later workflow before the earlier request has resolved', 
     f.calls.push({ url: new URL(String(url)), init })
     if (f.calls.length === 1) return new Promise<Response>(resolve => { release = resolve })
     const isEdgeFn = String(url) === EDGE_FN_URL
-    return new Response(isEdgeFn ? JSON.stringify({ request_id: 'req-1', job_id: 'job-1' }) : '', { status: 202 })
+    return new Response(isEdgeFn ? JSON.stringify({ request_id: 'req-1', job_id: 'job-1', sequence_version: 2 }) : '', { status: 202 })
   }) as typeof fetch
   const run = runReportSync(f.options)
   await expect.poll(() => f.calls.length).toBe(1)
   expect(f.statuses).not.toContain('149B:loading')
   release(new Response('', { status: 202 }))
   await run
-  expect(f.calls).toHaveLength(4)   // 149, 149B, 152, edge-fn-151 — 150 is server-side
+  expect(f.calls).toHaveLength(4)   // 149, 149B, 150, edge-fn-151 — 152 and 155 are server-side
 })
 
 test('does not pass an old report ID downstream if calculations never update', async () => {
@@ -176,11 +177,17 @@ test('step 151 is marked accepted immediately after the edge function responds �
   expect(f.statuses).not.toContain('151:waiting')
 })
 
-test('step 150 is not dispatched by the browser — pg_cron handles it server-side', async () => {
+test('152 and 155 remain server-side after the versioned 151 handoff', async () => {
   const f = fixture()
   await runReportSync(f.options)
-  // Only 4 calls: 149, 149B, 152, edge-fn-151. 150 is NOT called by runReportSync.
   expect(f.calls).toHaveLength(4)
-  const urls = f.calls.map(c => c.url.toString())
-  expect(urls).not.toContain(REPORT_WEBHOOKS[4].url)
+  const urls = f.calls.map(call => call.url.toString())
+  for (const webhook of REPORT_WEBHOOKS.slice(4)) expect(urls).not.toContain(webhook.url)
+})
+
+test('rejects a response from an older edge deployment', async () => {
+  const f = fixture()
+  f.options.fetchRequest = (async url => new Response(String(url) === EDGE_FN_URL
+    ? JSON.stringify({ request_id: 'req-1', job_id: 'job-1' }) : '', { status: 202 })) as typeof fetch
+  await expect(runReportSync(f.options)).rejects.toThrow('does not support this report sequence')
 })

@@ -79,6 +79,8 @@ function Legend({
   );
 }
 
+const wholeCount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
 export function LineChart({
   theme,
   data,
@@ -88,6 +90,7 @@ export function LineChart({
   height = 220,
   showPointLabels = false,
   showDots = true,
+  wholeNumbers = false,
   pointLabelSize = 8,
   defaultBefore = 12,
   defaultAfter = 4,
@@ -103,6 +106,7 @@ export function LineChart({
   height?: number;
   showPointLabels?: boolean;
   showDots?: boolean;
+  wholeNumbers?: boolean;
   pointLabelSize?: number;
   defaultBefore?: number;
   defaultAfter?: number;
@@ -311,7 +315,8 @@ export function LineChart({
                   String(p.raw[categoryField] ?? p.raw.period_end ?? ""),
                   ...series.map((s) => {
                     const v = p.raw[s.value_field];
-                    return `${s.name}: ${typeof v === "number" ? v.toFixed(2) : "—"}`;
+                    if (typeof v !== "number") return `${s.name}: —`;
+                    return `${s.name}: ${wholeNumbers ? wholeCount.format(v) : v.toFixed(2)}`;
                   }),
                 ],
               })
@@ -793,7 +798,7 @@ export function ResourceComparisonBarChart({
               className="flex w-full min-w-0 overflow-hidden rounded-md"
               style={{ height, background: theme.colors.empty_data_bg ?? "#F4F3F8" }}
               role="img"
-              aria-label={`${row.label}: planned ${row.planned.toFixed(2)}, actual ${row.actual.toFixed(2)}`}
+              aria-label={`${row.label}: planned ${wholeCount.format(row.planned)}, actual ${wholeCount.format(row.actual)}`}
             >
               <div
                 className="bolt-resource-bar h-full shrink-0 transition-[width] duration-700 ease-out"
@@ -817,11 +822,11 @@ export function ResourceComparisonBarChart({
             <span className="flex shrink-0 items-center justify-end gap-2.5 text-[13px] tabular-nums">
               <span className="inline-flex items-center gap-1" style={{ color: plannedColor }}>
                 <span className="h-2 w-2 rounded-sm shrink-0" style={{ background: plannedColor }} />
-                {row.planned.toFixed(1)}
+                {wholeCount.format(row.planned)}
               </span>
               <span className="inline-flex items-center gap-1" style={{ color: actualColor }}>
                 <span className="h-2 w-2 rounded-sm shrink-0" style={{ background: actualColor }} />
-                {row.actual.toFixed(1)}
+                {wholeCount.format(row.actual)}
               </span>
             </span>
           </div>

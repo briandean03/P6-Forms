@@ -1,4 +1,4 @@
-import { formatReportValue } from '@/lib/reportPrecision';
+import { formatReportNarrative } from '@/lib/reportPrecision';
 import { WidgetAst } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
 import { formatCellValue } from "@/boltDashboard/components/widgetPrimitives";
@@ -150,7 +150,7 @@ export function MajorExceptionsPanel({ theme, ast }: { theme: ThemeTokens; ast: 
                         {/* Description cell with one-line reference, category, and discipline metadata */}
                         <td className="px-4 py-3 align-top break-words">
                           <p className="break-words font-medium leading-5" style={{ color: theme.colors.text_primary }}>
-                            {formatReportValue(row.description ?? "—")}
+                            {formatReportNarrative(String(row.description ?? "—"))}
                           </p>
                           {detailLine && (
                             <p

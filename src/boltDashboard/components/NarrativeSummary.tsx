@@ -1,4 +1,4 @@
-import { formatReportValue } from '@/lib/reportPrecision';
+import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
 import { WidgetAst } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
 
@@ -26,7 +26,7 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
         const bullets = Array.isArray(section.bullets) ? (section.bullets as Rec[]) : [];
         // Prose sections are split into sentence-level bullets so both section
         // shapes render as the same scannable list.
-        const narrativeText = formatReportValue(section.narrative ?? section.content ?? "").trim();
+        const narrativeText = formatReportNarrative(String(section.narrative ?? section.content ?? "")).trim();
         const proseBullets =
           !bullets.length && narrativeText
             ? narrativeText
@@ -43,8 +43,8 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
               <ul className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-2.5 md:grid-cols-2">
                 {bullets.map((bullet, bi) => {
                   const activity = String(bullet.activity ?? "").trim();
-                  const status = formatReportValue(bullet.verified_achievement ?? bullet.planned_action ?? "").trim();
-                  const text = formatReportValue(bullet.text ?? bullet.narrative ?? bullet.content ?? "").trim();
+                  const status = formatReportNarrative(String(bullet.verified_achievement ?? bullet.planned_action ?? "")).trim();
+                  const text = formatReportNarrative(String(bullet.text ?? bullet.narrative ?? bullet.content ?? "")).trim();
                   return (
                     <li
                       key={String(bullet.activity ?? bi)}
