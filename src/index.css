@@ -150,7 +150,7 @@ tbody tr:hover {
 
   .a3-page {
     width: 420mm !important;
-    height: 297mm !important;
+    height: var(--a3-sheet-height, 297mm) !important;
     box-sizing: border-box !important;
     overflow: hidden !important;
     page-break-inside: avoid !important;
@@ -774,50 +774,120 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
   .a3-print-root { width: 100%; }
   .dashboard-design .a3-screen-page { width: 100% !important; }
 }
-.a3-photo-grid { display: grid; gap: 4px; height: 100%; min-height: 0; }
-.a3-photo-grid figure { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.a3-photo-grid img { width: 100%; flex: 1; min-height: 0; object-fit: contain; }
-.a3-photo-grid figcaption { font-size: 7px; line-height: 9px; }
-.a3-trades .a3-percent-row { display: grid; grid-template-columns: 1fr 34px; gap: 4px; align-items: center; }
+.a3-mockup {
+  --a3-accent: #7263db;
+  --a3-summary-tint: #f0edf9;
+  --a3-detail-tint: #f7f6fb;
+}
+.a3-mockup .a3-heading { border-radius: 6px; }
+.a3-mockup .a3-grid-area { flex: 0 0 auto; }
+.a3-mockup .a3-region-grid { height: auto; align-items: start; }
+.dashboard-design .a3-mockup .dashboard-panel {
+  border-radius: 8px !important;
+  border-top: 2px solid var(--a3-accent) !important;
+  box-shadow: none !important;
+  padding: 9px 10px !important;
+}
+.a3-mockup .a3-region-title { margin-bottom: 8px; }
+.a3-mockup .a3-widget-slot, .a3-mockup .a3-widget-stack {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.a3-mockup .a3-widget-stack { gap: 8px; }
+.a3-mockup .a3-widget-stack-item + .a3-widget-stack-item {
+  border-top: 1px solid #e3def0;
+  padding-top: 7px;
+}
+.a3-mockup .a3-widget-title {
+  margin: 0 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.a3-mockup .a3-widget-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.a3-mockup .a3-widget-pair .a3-widget-stack-item {
+  border-top: 0;
+  padding-top: 0;
+}
+.a3-mockup .a3-chart { height: 178px; width: 100%; min-width: 0; }
+.a3-mockup .a3-widget-pair .a3-chart { height: 225px; }
+.a3-mockup .a3-chart-horizontal { height: max(185px, calc(48px + var(--a3-chart-rows) * 17px)); }
+.a3-mockup .a3-donut { min-height: 130px; }
+.a3-mockup .a3-donut-chart { height: 130px; }
+.a3-mockup .a3-kpis { height: auto; }
+.dashboard-design .a3-mockup .a3-kpi {
+  min-width: 0;
+  justify-content: start;
+  padding: 6px;
+  border: 0;
+  border-radius: 5px !important;
+  background: var(--a3-summary-tint) !important;
+  overflow-wrap: anywhere;
+}
+.a3-mockup .a3-kpi > strong { font-size: 14px; }
+.a3-mockup .a3-kpi > span,
+.a3-mockup .a3-kpi small { line-height: 1.2; }
+.a3-summary-stat { display: flex; flex-direction: column; gap: 3px; background: var(--a3-summary-tint); padding: 7px 8px; border-radius: 5px; font-size: 11px; line-height: 1.25; }
+.a3-summary-stat > strong { font-size: 15px; color: #4937b7; }
+.a3-summary-stat small { color: #536279; }
+.a3-mockup .a3-trades { height: auto; gap: 4px; }
+.a3-trades .a3-percent-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 4px; align-items: center; }
 .a3-trades .a3-percent-row .a3-trade-track { width: 100%; }
+.a3-trade-percent > div { grid-template-columns: minmax(42px, 36%) minmax(0, 1fr); }
 .a3-trade-percent > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.a3-mockup .a3-heading { border-radius: 5px; }
-.a3-mockup .dashboard-panel { border-top: 2px solid #8171e9; }
-.a3-mockup .a3-widget-pair { flex-direction: row; }
-.a3-mockup .a3-widget-pair .a3-widget-stack-item { min-width: 0; }
-.a3-mockup .a3-widget-pair .border-t { display: none; }
-.a3-screen-page.a3-mockup { width: 100%; }
-.a3-screen-page.a3-mockup .a3-region-grid { height: auto; }
-.a3-screen-page.a3-mockup .a3-widget-slot { display: flex; flex-direction: column; }
-.a3-screen-page.a3-mockup .a3-widget-slot > * { flex: 1; min-height: 0; }
-.a3-ai-indicator { display: inline-block; width: 1em; height: 1em; margin-inline-start: .35em; vertical-align: -.1em; }
-.a3-photo-grid img { border-radius: 4px; object-fit: cover; }
-.a3-photo-grid figcaption { overflow-wrap: anywhere; line-height: 1.25; padding-top: 2px; }
+.a3-mockup .a3-table-summary th { background: var(--a3-detail-tint); }
+.a3-mockup .a3-table-summary th, .a3-mockup .a3-table-summary td { padding: 4px; }
+.a3-risk-list { display: grid; gap: 5px; font-size: 10px; line-height: 1.25; }
+.a3-risk-list > div { border-inline-start: 2px solid #d88e5e; border-radius: 4px; background: var(--a3-detail-tint); padding: 5px 6px; overflow-wrap: anywhere; }
+.a3-risk-list p { margin: 2px 0 0; }
+.a3-photo-grid { display: grid; gap: 8px 5px; align-items: start; }
+.a3-photo-grid figure { margin: 0; min-width: 0; }
+.a3-photo-grid img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; }
+.a3-photo-grid figcaption { font-size: 10px; line-height: 1.25; overflow-wrap: anywhere; padding-top: 3px; }
 .a3-photo-grid figcaption span { display: block; color: var(--design-text-secondary, #64748b); }
-.a3-screen-page .a3-photo-grid figcaption { font-size: 10px; }
+.a3-ai-indicator { display: inline-block; width: 1em; height: 1em; margin-inline-start: .35em; vertical-align: -.1em; }
+.a3-progress-overview { display: grid; gap: 6px; }
+.a3-progress-values { display: flex; align-items: end; flex-wrap: wrap; gap: 4px 12px; }
+.a3-progress-values > div { display: grid; }
+.a3-progress-values span, .a3-progress-values small, .a3-progress-meter, .a3-progress-duration { font-size: 9px; }
+.a3-progress-values strong { font-size: 20px; line-height: 1.1; }
+.a3-progress-values small { background: var(--a3-summary-tint); border-radius: 3px; padding: 2px 4px; }
+.a3-progress-meter { display: grid; grid-template-columns: 36px 1fr; gap: 5px; align-items: center; }
+.a3-duration-segments { display: flex; height: 4px; gap: 2px; margin-top: 3px; }
+.a3-duration-segments > span { background: #ddd9ee; border-radius: 3px; }
+.a3-duration-segments > span:first-child { background: var(--a3-accent); }
+.a3-mockup .a3-footer { margin-top: auto; padding-top: 6px; }
+
+.dashboard-design .a3-print-sheet.a3-mockup .dashboard-panel { padding: 6px 7px !important; }
+.a3-print-sheet.a3-mockup .a3-region-title { margin-bottom: 5px; }
+.a3-print-sheet .a3-widget-title { font-size: 8px; }
+.a3-print-sheet .a3-summary-stat { font-size: 9px; }
+.a3-print-sheet .a3-summary-stat > strong { font-size: 12px; }
+.a3-print-sheet.a3-mockup .a3-chart { height: 150px; }
+.a3-print-sheet.a3-mockup .a3-widget-pair .a3-chart { height: 210px; }
+.a3-print-sheet.a3-mockup .a3-chart-horizontal { height: max(145px, calc(40px + var(--a3-chart-rows) * 13px)); }
+.a3-print-sheet .a3-photo-grid img { height: clamp(20px, calc(150px / var(--a3-photo-rows)), 100px); }
+.a3-print-sheet .a3-photo-grid figcaption { font-size: 8px; }
+.dashboard-design .a3-print-sheet.a3-mockup .a3-kpi > strong { font-size: 12px; }
+.dashboard-design .a3-print-sheet.a3-mockup .a3-kpi > span { font-size: 9px; }
+.a3-print-sheet.a3-mockup .a3-table-summary :is(th, td) { line-height: 1.15; padding: 3px; }
+.a3-print-sheet .a3-risk-list { gap: 3px; font-size: 9px; }
+.a3-print-sheet .a3-risk-list > div { padding: 3px 5px; }
+.a3-print-sheet .a3-risk-list p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 @media screen and (max-width: 1050px) {
   .a3-screen-page.a3-mockup .a3-region-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     grid-template-rows: none !important;
-    grid-auto-rows: minmax(240px, auto);
   }
   .a3-screen-page.a3-mockup .dashboard-panel { grid-area: auto !important; }
 }
 
 @media screen and (max-width: 650px) {
-  .a3-screen-page.a3-mockup .a3-region-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .a3-screen-page.a3-mockup .a3-region-grid,
+  .a3-screen-page .a3-widget-pair { grid-template-columns: minmax(0, 1fr) !important; }
 }
-
-.a3-mockup [data-report-region="mockup-0"] .a3-widget-stack-item:first-child { flex: 2; }
-.a3-progress-overview { display: flex; flex-direction: column; justify-content: space-evenly; height: 100%; gap: 3px; }
-.a3-progress-values { display: flex; align-items: end; flex-wrap: wrap; gap: 4px 12px; }
-.a3-progress-values > div { display: grid; }
-.a3-progress-values span, .a3-progress-values small, .a3-progress-meter, .a3-progress-duration { font-size: 8px; }
-.a3-progress-values strong { font-size: clamp(12px, 1.5vw, 20px); line-height: 1.1; }
-.a3-progress-values small { background: #eeebfa; border-radius: 3px; padding: 2px 4px; }
-.a3-progress-meter { display: grid; grid-template-columns: 32px 1fr; gap: 5px; align-items: center; }
-.a3-duration-segments { display: flex; height: 4px; gap: 2px; margin-top: 3px; }
-.a3-duration-segments > span { background: #ddd9ee; border-radius: 3px; }
-.a3-duration-segments > span:first-child { background: #8171e9; }

@@ -1457,27 +1457,28 @@ function preparePrint(el: HTMLElement): void {
     printPrepared = true
     flushSync(() => { _printSetters.forEach(s => s(true)) })
   }
-  const [widthMM, heightMM] = [420, 297]
+  const widthMM = 420
   const width = (widthMM - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4
-  const height = (heightMM - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4
   root.style.setProperty('--dashboard-paper-width', `${width}px`)
   el.style.zoom = '1'
   el.style.width = `${width}px`
   // Fixed A3 canvas: never widen the sheet to fit a tall screen widget.
-  const scale = Math.min(width / el.scrollWidth, height / el.scrollHeight, 1)
-  el.style.zoom = String(scale)
+  fitRenderedPrint(el)
 }
 
 // Final fit uses the rendered SVG layout after ResizeObserver has settled.
 function fitRenderedPrint(el: HTMLElement): void {
   const [w, h] = [420, 297]
-  const bounds = el.getBoundingClientRect()
-  const factor = Math.min(
-    (w - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4 / bounds.width,
-    (h - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4 / bounds.height,
-    1,
-  ) * 0.995
-  el.style.zoom = String(Number(el.style.zoom || 1) * factor)
+  // Reset before measuring so repeated beforeprint events are idempotent.
+  el.style.zoom = '1'
+  el.style.removeProperty('--a3-sheet-height')
+  const width = Math.max(el.offsetWidth, el.scrollWidth)
+  const height = Math.max(el.offsetHeight, el.scrollHeight)
+  const paperWidth = (w - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4
+  const paperHeight = (h - 2 * DASHBOARD_MARGIN_MM) * 96 / 25.4
+  // Expand the box before scaling so content below its original edge is included.
+  el.style.setProperty('--a3-sheet-height', `${Math.max(paperHeight, height)}px`)
+  el.style.zoom = String(Math.min(paperWidth / width, paperHeight / height, 1) * 0.995)
 }
 
 function cleanupPrint(synchronous = true): void {
@@ -1485,7 +1486,11 @@ function cleanupPrint(synchronous = true): void {
   document.documentElement.classList.remove('a3-printing')
   document.documentElement.style.removeProperty('--dashboard-paper-width')
   const el = document.querySelector('.a3-page') as HTMLElement | null
-  if (el) { el.style.zoom = ''; el.style.width = '' }
+  if (el) {
+    el.style.zoom = ''
+    el.style.width = ''
+    el.style.removeProperty('--a3-sheet-height')
+  }
   const reset = () => { _printSetters.forEach(s => s(false)) }
   if (synchronous) flushSync(reset)
   else reset()
@@ -4506,6 +4511,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   const statusColor = useStatusColor()
   const tok = useContext(DesignContext)
   const printTypography = designObject(designObject(tok.spec.print_specification).typography)
+  const printing = usePrintMode()
   const content = getContent(widget.widget_ast ?? {})
   const nested = content.chart as Record<string, unknown> | undefined
   const c = nested ? { ...content, ...nested } : content
@@ -4538,7 +4544,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       : noData
     const isLine = type === 'line_chart' || type === 'area_chart'
     const horizontal = type === 'horizontal_bar_chart'
-    const axisTick = { fontSize: designNumber(printTypography.chart_axis_label_pt, 6) * 96 / 72, fill: tok('chart_axis_label', '#64748b') }
+    const axisTick = { fontSize: printing ? designNumber(printTypography.chart_axis_label_pt, 6) * 96 / 72 : 10, fill: tok('chart_axis_label', '#64748b') }
     const category = (value: unknown) => {
       const text = String((isKpiComparison ? categoryLabels.get(String(value)) : value) ?? value ?? '')
       return /^\d{4}-\d{2}-\d{2}/.test(text) ? fmtDate(text) : text
@@ -4549,15 +4555,24 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       stroke="#ef4444" strokeWidth={1.5} strokeDasharray="4 3"
       label={{ value: 'Data Date', position: 'insideTopRight', fontSize: 8, fill: '#ef4444', dy: 4, dx: -4 }}
     /> : null
+    const kpiLabels = isKpiComparison && data.length > 1
+    const shortLabel = (value: unknown) => {
+      const label = category(value)
+      const limit = horizontal ? 19 : kpiLabels ? 18 : 22
+      return label.length > limit ? `${label.slice(0, limit - 1)}…` : label
+    }
     const axes = <>
       <CartesianGrid stroke={tok('chart_gridline', '#e2e8f0')} vertical={false} />
       <XAxis type={horizontal ? 'number' : 'category'} dataKey={horizontal ? undefined : xKey}
-        tick={axisTick} tickFormatter={horizontal ? fmtAxis : category} minTickGap={32} height={12} />
+        tick={axisTick} tickFormatter={horizontal ? fmtAxis : shortLabel}
+        interval={horizontal ? undefined : 'preserveStartEnd'} minTickGap={kpiLabels ? 8 : 16}
+        angle={kpiLabels ? -35 : 0} textAnchor={kpiLabels ? 'end' : 'middle'} height={kpiLabels ? 62 : 24} tickMargin={4} />
       <YAxis type={horizontal ? 'category' : 'number'} dataKey={horizontal ? xKey : undefined}
-        tick={axisTick} tickFormatter={horizontal ? undefined : fmtAxis} width={horizontal ? 72 : 38} />
-      <Legend verticalAlign="top" height={16} iconSize={7} wrapperStyle={{ fontSize: designNumber(printTypography.chart_legend_pt, 6.75) * 96 / 72 }} />
+        tick={axisTick} tickFormatter={horizontal ? shortLabel : fmtAxis} width={horizontal ? 100 : 42} interval={horizontal ? 0 : undefined} />
+      <Legend verticalAlign="top" height={25} iconSize={7} wrapperStyle={{ fontSize: printing ? designNumber(printTypography.chart_legend_pt, 6.75) * 96 / 72 : 10 }} />
     </>
-    return <ResponsiveContainer width="100%" height="100%" minHeight={0}>
+    return <div className={`a3-chart${horizontal ? ' a3-chart-horizontal' : ''}`} style={horizontal ? { '--a3-chart-rows': data.length } as React.CSSProperties : undefined}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
       {isLine ? <LineChart data={data} margin={{ top: 2, right: 8, bottom: 0, left: 0 }}>
         {axes}
         {dataDateMarker}
@@ -4565,9 +4580,10 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       </LineChart> : <BarChart data={data} layout={horizontal ? 'vertical' : 'horizontal'} margin={{ top: 2, right: 8, bottom: 0, left: 0 }}>
         {axes}
         {dataDateMarker}
-        {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={seriesColor(s, i)} stackId={type === 'stacked_bar_chart' ? 'stack' : undefined} isAnimationActive={false} />)}
+        {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={seriesColor(s, i)} stackId={type === 'stacked_bar_chart' ? 'stack' : undefined} maxBarSize={horizontal ? 8 : 28} isAnimationActive={false} />)}
       </BarChart>}
-    </ResponsiveContainer>
+      </ResponsiveContainer>
+    </div>
   }
 
   if (type === 'donut_chart' || type === 'pie_chart') {
@@ -4624,21 +4640,52 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     </div>
   }
 
+  const widgetId = widget.widget_id
+  if (widgetId === 'WGT-005') {
+    const metrics = [c.kpis, c.primary_metrics, c.context_metrics, c.summary_metrics]
+      .flatMap(value => Array.isArray(value) ? value as Record<string, unknown>[] : [])
+    const metric = (key: string) => metrics.find(item => item.key === key)?.value
+    const submitted = metric('submitted_to_datadate') ?? metric('submitted_to_date')
+    const total = metric('total_transmittals')
+    const overdue = metric('overdue_not_submitted')
+    if (submitted != null) return <div className="a3-summary-stat">
+      <strong>{fmtNum(submitted, 0)}{total != null && ` of ${fmtNum(total, 0)}`} submitted</strong>
+      {overdue != null && <span>{fmtNum(overdue, 0)} overdue and unsubmitted</span>}
+    </div>
+    if (metrics.length) return <div className="a3-summary-stat">
+      {metrics.slice(0, 3).map((item, index) => <span key={index}>{String(item.label ?? '')} <strong>{renderCellValue(item.value)}</strong></span>)}
+    </div>
+    return noData
+  }
+
+  if (widgetId === 'WGT-006' && type === 'composite') {
+    const components = Array.isArray(c.components) ? c.components : []
+    const distribution = designObject(components.find(component => component.component_type === 'donut_chart')?.content)
+    const rows = (distribution.data ?? []) as Record<string, unknown>[]
+    if (!rows.length) return noData
+    return <div className="a3-summary-stat">
+      {rows.map((row, index) => <span key={index}><strong>{fmtNum(row.count ?? row.value, 0)}</strong> {String(row.status_label ?? row.status ?? row.status_code ?? '')}</span>)}
+    </div>
+  }
+
   const nestedCards = Array.isArray(c.sections) ? c.sections.flatMap(section => section.cards ?? []) : null
   if (['kpi_group', 'kpi_card', 'kpi_grid'].includes(type) || nestedCards?.length || Array.isArray(c.primary_metrics)) {
     const rawItems = (c.items ?? c.kpis ?? c.metrics ?? c.cards ?? c.primary_metrics ?? nestedCards ?? c.components ?? [c]) as (KpiItem & Record<string, unknown>)[]
     if (!rawItems.length) return noData
     const cards: Record<string, unknown>[] = normaliseKpiItems(rawItems)
-    const previousActual = cards.find(card => /actual/i.test(String(card.key ?? card.label ?? '')) && card.comparison_value != null)
-    if (previousActual) cards.push({ label: 'Previous actual', value: previousActual.comparison_value, unit: previousActual.unit })
-    return <div className="a3-kpis" style={{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, cards.length))}, minmax(0, 1fr))` }}>
-      {cards.map((card, i) => <div key={String(card.key ?? i)} className="a3-kpi" style={{ background: 'var(--a3-summary-tint, #eeebfa)' }}>
+    const plannedManpower = widgetId === 'WGT-031' ? cards.find(card =>
+      /planned[ _-]+manpower(?![ _-]+variance)/i.test(String(card.key ?? '')) || /planned manpower/i.test(String(card.label ?? ''))) : undefined
+    const compactCards = plannedManpower ? [plannedManpower]
+      : widgetId === 'WGT-046' || widgetId === 'WGT-051' ? cards.slice(0, 3)
+      : cards
+    return <div className="a3-kpis" style={{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, compactCards.length))}, minmax(0, 1fr))` }}>
+      {compactCards.map((card, i) => <div key={String(card.key ?? i)} className="a3-kpi">
         <span>{String(card.label ?? card.title ?? '')}</span>
         <strong style={{ color: '#111827' }}>
           {card.value_display != null || card.display_value != null ? String(card.value_display ?? card.display_value) : card.value == null ? '—' : typeof card.value === 'number' ? fmtNum(card.value, Number.isInteger(card.value) ? 0 : 2) : String(card.value)}
-          {card.unit != null && <small> {String(card.unit)}</small>}
+          {card.unit != null && card.unit !== 'count' && card.value_display == null && card.display_value == null && <small> {String(card.unit)}</small>}
         </strong>
-        {card.comparison_value != null && card !== previousActual && <small>Previous: {typeof card.comparison_value === 'number' ? fmtNum(card.comparison_value, 2) : String(card.comparison_value)}</small>}
+
       </div>)}
     </div>
   }
@@ -4648,6 +4695,48 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     const rows = isKpiComparison && kpis !== null ? tableRows.filter(row => kpis.includes(kpiNameOf(row))) : tableRows
     if (!rows.length) return noData
     const columns = toColSpecs((c.columns ?? Object.keys(rows[0])) as unknown[])
+    if (widgetId === 'WGT-042' || widgetId === 'WGT-043') {
+      const totals = designObject(c.column_totals ?? c.totals)
+      const amountKeys = widgetId === 'WGT-042'
+        ? ['certified_amount', 'ipc_amount', 'payment_amount']
+        : ['approved_value', 'approved_amount', 'approved_variation_value']
+      const amountKey = amountKeys.find(key => totals[key] != null || (rows.length === 1 && rows[0][key] != null))
+      return <div className="a3-summary-stat">
+        {amountKey && <strong>{fmtNum(totals[amountKey] ?? rows[0][amountKey], 2)}</strong>}
+        <span>{rows.length} {widgetId === 'WGT-042' ? 'payment' : 'variation'} {rows.length === 1 ? 'record' : 'records'}</span>
+        {amountKey && <small>{columns.find(column => column.key === amountKey)?.label ?? amountKey.replace(/_/g, ' ')}</small>}
+      </div>
+    }
+    if (widgetId === 'WGT-025') {
+      const types = rows.filter(row => row.row_type === 'transmittal_type')
+      if (types.length) return <div className="a3-table-summary">
+        <table>
+          <thead><tr><th>Type</th><th>Total</th><th>Submitted</th><th>Balance</th></tr></thead>
+          <tbody>{types.map((row, index) => {
+            const total = typeof row.total_transmittals === 'number' ? row.total_transmittals : null
+            const statuses = ['A', 'B', 'C', 'D', 'UR'].map(key => row[key])
+            const submitted = statuses.some(value => typeof value === 'number')
+              ? statuses.reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0) : null
+            const balance = total != null && submitted != null ? Math.max(0, total - submitted) : null
+            return <tr key={index}>
+              <td>{String(row.label ?? row.transmittal_type_label ?? row.transmittal_type ?? row.row_id ?? '')}</td>
+              <td>{fmtNum(total, 0)}</td><td>{fmtNum(submitted, 0)}</td><td>{fmtNum(balance, 0)}</td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>
+    }
+    if (widgetId === 'WGT-021') {
+      const titleKey = columns[0]?.key
+      const detailKey = columns.find(column => /description|detail|narrative/i.test(column.key))?.key
+      return <div className="a3-risk-list">
+        {rows.slice(0, 6).map((row, index) => <div key={index}>
+          {titleKey && <strong>{renderCellValue(row[titleKey])}</strong>}
+          {detailKey && <p>{renderCellValue(row[detailKey])}</p>}
+        </div>)}
+        {rows.length > 6 && <small>6 of {rows.length} items · Full register in dashboard</small>}
+      </div>
+    }
     if (type === 'financial_status_table' && rows.length === 1) {
       return <dl className="a3-record">{columns.map(col => <div key={col.key}><dt>{col.label}</dt><dd>{renderCellValue(rows[0][col.key])}</dd></div>)}</dl>
     }
@@ -4685,11 +4774,12 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     const photos = (c.photos ?? c.images ?? c.items ?? []) as Record<string, unknown>[]
     if (!photos.length) return noData
     const columns = Math.min(photos.length, 3)
-    return <div className="a3-photo-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(photos.length / columns)}, minmax(0, 1fr))` }}>
+    return <div className="a3-photo-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, '--a3-photo-rows': Math.ceil(photos.length / columns) } as React.CSSProperties}>
       {photos.map((photo, index) => {
         const url = photoFileUrl(photo)
         const caption = photoDescriptions.get(photoStorageUrl(url)) ?? reportPhotoCaption(photo)
-        const date = String(photo.photo_date_display ?? photo.photo_date ?? '')
+        const rawDate = String(photo.photo_date_display ?? photo.photo_date ?? '')
+        const date = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? fmtDate(`${rawDate.slice(0, 10)}T12:00:00`) : rawDate
         return <figure key={index}>
           <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : caption} />
           <figcaption><strong>{caption}</strong>{date && <span>{date}</span>}</figcaption>
@@ -4752,24 +4842,22 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
   const title    = ctx?.dashboard_title ?? structure.dashboard_title ?? 'Weekly Project Dashboard'
   const reportType = ctx?.report_type ?? 'Weekly Progress Report'
 
-  const layoutRows: { weight: number; used: number }[] = []
+  const layoutRows: number[] = []
   const placements = regions.map(region => {
     const columns = Math.max(1, Math.min(12, region.column_span || 4))
     const explicitRow = region.global_grid_row != null ? region.global_grid_row - 2
       : region.grid_row != null && region.band ? region.grid_row - 1 + (region.band === 'main' ? 1 : region.band === 'bottom' ? 4 : 0) : null
     if (explicitRow != null && explicitRow >= 0) {
-      while (layoutRows.length <= explicitRow) layoutRows.push({ weight: 0, used: 0 })
-      layoutRows[explicitRow].weight = Math.max(layoutRows[explicitRow].weight, region.height_mm ?? 42)
-      layoutRows[explicitRow].used += columns
+      while (layoutRows.length <= explicitRow) layoutRows.push(0)
+      layoutRows[explicitRow] += columns
       return explicitRow + 1
     }
     let row = layoutRows.length - 1
-    if (row < 0 || layoutRows[row].used + columns > 12) {
-      layoutRows.push({ weight: 0, used: 0 })
+    if (row < 0 || layoutRows[row] + columns > 12) {
+      layoutRows.push(0)
       row++
     }
-    layoutRows[row].used += columns
-    layoutRows[row].weight = Math.max(layoutRows[row].weight, region.height_mm ?? ((region.row_span || 2) <= 2 ? 30 : 42))
+    layoutRows[row] += columns
     return row + 1
   })
 
@@ -4802,7 +4890,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
       */}
       <div
         className={print ? 'a3-page a3-print-sheet a3-mockup' : 'a3-screen-page a3-mockup'}
-        style={{ background: tok('canvas', '#f1f5f9'), padding: '3mm', height: print ? '297mm' : undefined, display: 'flex', flexDirection: 'column' }}
+        style={{ background: tok('canvas', '#f1f5f9'), padding: '3mm', height: print ? 'var(--a3-sheet-height, 297mm)' : undefined, display: 'flex', flexDirection: 'column' }}
       >
         {/* ── Header bar ──────────────────────────────────────────────────────── */}
         <div
@@ -4838,9 +4926,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
           ) : (
             <div className="a3-region-grid grid gap-2" style={{
               gridTemplateColumns: `repeat(${useMockup ? 24 : 12}, minmax(0, 1fr))`,
-              gridTemplateRows: layoutRows.map(row => print
-                ? `minmax(0, ${row.weight}fr)`
-                : `minmax(${row.weight * 3.4}px, auto)`).join(' '),
+              gridTemplateRows: `repeat(${layoutRows.length}, auto)`,
             }}>
               {regions.map((region, ri) => {
                 const regionWidgets = region.widget_ids.map(id => widgetById[id]).filter(Boolean) as DashboardWidget[]
@@ -4848,7 +4934,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
                 return (
                   <div
                     key={region.region_id ?? ri}
-                    className={`dashboard-panel ${spanClass(region.column_span)} bg-white rounded-lg border shadow-sm flex flex-col`}
+                    className={`dashboard-panel ${spanClass(region.column_span)} bg-white rounded-lg border flex flex-col`}
                     data-report-region={region.region_id}
                     style={{ borderColor: tok('subtle_border', '#d5dced'), padding: '6px 8px', minWidth: 0, minHeight: 0, gridRow: placements[ri], gridColumn: region.grid_column ? `${region.grid_column} / span ${region.column_span}` : undefined }}
                   >
@@ -4881,11 +4967,8 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
                       <div className={`a3-widget-stack${region.sideBySide ? ' a3-widget-pair' : ''}`}>
                         {regionWidgets.map((w, wi) => (
                           <div key={w.widget_id ?? wi} data-widget-body className="a3-widget-slot a3-widget-stack-item">
-                            {wi > 0 && (
-                              <div className="border-t my-1" style={{ borderColor: tok('subtle_border', '#e2e8f0') }} />
-                            )}
                             {w.widget_title && (
-                              <p className="text-[8px] font-semibold uppercase tracking-wider mb-1"
+                              <p className="a3-widget-title"
                                  style={{ color: tok('muted_text', '#94a3b8') }}>
                                 {w.widget_title}<AiStars widget={w} />
                               </p>
