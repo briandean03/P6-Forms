@@ -122,20 +122,20 @@ function buildWidgets(scenario: Scenario) {
     ] } } },
     { widget_id: 'WGT-014', widget_title: 'Trade Schedule Comparison', widget_type: 'trade_schedule_gantt', widget_ast: { content: {
       time_axis: { start: '2025-05-15', end: '2027-12-31' },
-      data: TRADES.map(([code, name, planned, actual, plannedStart, plannedFinish, actualStart]) => code === 'ST'
+      data: [...TRADES, ['UNASSIGNED', 'Unassigned', 0, 0, '2026-03-01', '2027-01-01', ''] as const].map(([code, name, planned, actual, plannedStart, plannedFinish, actualStart]) => code === 'ST'
         ? { trade_code: code, trade_name: name, planned: { start: plannedStart, finish: plannedFinish, cumulative_percent_complete: planned }, actual: { start: actualStart, cumulative_percent_complete: actual } }
         : { trade_code: code, trade_name: name, trade_label: name, planned_start: plannedStart, planned_finish: plannedFinish, actual_start: actualStart, trade_cumulative_planned_percent_complete: planned, trade_cumulative_actual_percent_complete: actual }),
     } } },
     { widget_id: 'WGT-013', widget_title: 'Progress by Phase', widget_type: 'data_table', widget_ast: { content: {
       columns: [{ key: 'phase', label: 'Phase' }, { key: 'planned', label: 'Planned Progress %' }, { key: 'actual', label: 'Actual Progress %' }],
-      rows: [['Authorities', 41.2, 38.7], ['Construction', 33.5, 33.9], ['Engineering', 71.8, 69.4], ['Testing & Commissioning', 0, 0], ['General', 52.0, 52.0], ['Handover', 0, 0]].map(([phase, planned, actual]) => ({ phase, planned, actual })),
+      rows: [['Authorities', 41.2, 38.7], ['Construction', 33.5, 33.9], ['Engineering', 71.8, 69.4], ['Testing & Commissioning', 0, 0], ['General', 52.0, 52.0], ['Handover', 0, 0], ['  Unassigned  ', 90, 80]].map(([phase, planned, actual]) => ({ phase, planned, actual })),
     } } },
     { widget_id: 'WGT-009', widget_title: 'Weekly Planned vs Actual Progress', widget_type: 'grouped_bar_chart', widget_ast: { content: {
       category_field: 'week_label', series: [{ value_field: 'planned', name: 'Weekly Planned Progress' }, { value_field: 'actual', name: 'Weekly Actual Progress' }],
       data: [[1.3, 0.3], [1.7, 0.2], [1.0, 0.2], [1.1, 0], [1.2, 0.5], [1.3, 0.6], [1.2, 1.4], [1.0, 0], [1.0, 1.9]].map(([planned, actual], i) => ({ week_label: `W${48 + i}`, planned, actual })),
     } } },
     { widget_id: 'WGT-025', widget_title: 'Engineering Submissions Status', widget_type: 'hierarchical_table', widget_ast: { content: { rows: [
-      ['PRQ', 'Prequalification', 87, 85], ['DWG', 'Shop Drawings', 4714, 2897], ['MAT', 'Material Submittals', 276, 183], ['MST', 'Method Statements', 116, 116],
+      ['PRQ', 'Prequalification', 87, 85], ['DWG', 'Shop Drawings', 4714, 2897], ['MAT', 'Material Submittals', 276, 183], ['MST', 'Method Statements', 116, 116], ['UNASSIGNED', 'UNASSIGNED', 4, 0],
     ].map(([code, label, total, submitted]) => ({ row_id: `transmittal_type:${code}`, row_type: 'transmittal_type', label, total_transmittals: total, A: Math.round(Number(submitted) * 0.5), B: Math.round(Number(submitted) * 0.3), C: Math.round(Number(submitted) * 0.1), D: 0, UR: Number(submitted) - Math.round(Number(submitted) * 0.5) - Math.round(Number(submitted) * 0.3) - Math.round(Number(submitted) * 0.1) })) } } },
     { widget_id: 'WGT-032', widget_title: 'Manpower by Resource', widget_type: 'grouped_bar_chart', widget_ast: { content: {
       data: [['Steel Fixer', 149, 380], ['General Helper', 229, 196], ['Plaster Mason', 109, 144], ['Plaster Helper', 66, 88], ['Plumbers', 48, 92], ['Electrician', 98, 8], ['Painter', 85, 20], ['AC Technician', 32, 62], ['Carpenter', 22, 56], ['Scaffolder', 40, 51], ['Mason', 75, 69]]
@@ -229,7 +229,7 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   await page.getByRole('button', { name: 'EL', exact: true }).click()
   await page.getByRole('button', { name: 'TL', exact: true }).click()
   if (scenario.name === 'week56-heavy') {
-    await page.evaluate(codes => localStorage.setItem('bolt-dashboard:test_schema:P56:trades', JSON.stringify(codes)), TRADES.map(([code]) => code))
+    await page.evaluate(codes => localStorage.setItem('bolt-dashboard:test_schema:P56:trades', JSON.stringify(codes)), [...TRADES.map(([code]) => code), 'UNASSIGNED'])
   }
 
   await page.goto('/?view=app&project=uuid&schema=test_schema&tab=weekly_dashboard')
@@ -255,6 +255,7 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   await page.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true })
   const pdf = await createRequire(import.meta.url)('pdf-parse')(readFileSync(pdfPath))
   expect(pdf.numpages).toBe(1)
+  expect(pdf.text).not.toMatch(/unassigned/i)
   // pdf-parse drops some punctuation and spaces out rotated axis labels, so compare letters and digits only.
   const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '')
   const pdfText = plain(pdf.text)
@@ -296,7 +297,7 @@ test('Print report exports the selected online week and all selected trades on o
   await page.getByRole('button', { name: 'Hide navigation', exact: true }).click()
   await page.getByLabel('Select reporting week').selectOption('s55')
   await page.getByRole('button', { name: 'Plumbing (m)', exact: true }).first().click()
-  for (const code of ['SW', 'DR', 'WP', 'FA']) {
+  for (const code of ['SW', 'DR', 'WP', 'FA', 'UNASSIGNED']) {
     await page.getByRole('button', { name: code, exact: true }).click()
   }
   await page.getByRole('button', { name: 'Print report', exact: true }).click()
@@ -307,6 +308,7 @@ test('Print report exports the selected online week and all selected trades on o
   const pdfBytes = readFileSync(pdfPath)
   const pdf = await createRequire(import.meta.url)('pdf-parse')(pdfBytes)
   expect(pdf.numpages).toBe(1)
+  expect(pdf.text).not.toMatch(/unassigned/i)
   expect(pdf.text).toMatch(/Week\s*55/i)
   expect(pdf.text).toMatch(/As of 04 Oct 2026/i)
   expect(pdf.text).not.toMatch(/Week\s*56/i)
@@ -352,7 +354,19 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const trades = [...sheet.querySelectorAll('.a3m-trade-name')].map(name => name.textContent)
     const tradeTrack = sheet.querySelector('.a3m-trade-line i')?.getBoundingClientRect()
     if (tradeTrack && tradeTrack.width < 45) problems.push('trade progress bars too narrow')
-    const firstTrade = sheet.querySelector('.a3m-trade-row')?.textContent ?? ''
+    const firstTrade = sheet.querySelector('.a3m-trade-row')
+    const tradeDates = [...(firstTrade?.querySelectorAll('.a3m-trade-dates') ?? [])].map(date => date.textContent)
+    const dateHeadings = [...sheet.querySelectorAll('.a3m-trade-head .a3m-trade-start, .a3m-trade-head .a3m-trade-finish')]
+      .map(heading => heading.textContent)
+    for (const row of sheet.querySelectorAll('.a3m-trade-row')) {
+      const dates = [...row.querySelectorAll<HTMLElement>('.a3m-trade-dates')]
+      if (dates.some(date => date.scrollWidth > date.clientWidth + 1)) problems.push('planned date text overflows')
+      const [start, finish] = dates.map(date => date.getBoundingClientRect())
+      if (!start || !finish || start.right >= finish.left || Math.abs(start.top - finish.top) > 1) {
+        problems.push('planned dates are not in separate aligned columns')
+      }
+    }
+    if (/unassigned/i.test(sheet.textContent ?? '')) problems.push('unassigned entry shown')
     const tradeId = sheet.querySelector('.a3m-trade-card .a3m-widget-id')?.textContent
     const phases = [...sheet.querySelectorAll('.a3m-phase tbody tr td:first-child')].map(cell => cell.textContent)
     const durationMarker = sheet.querySelector('.a3m-duration-axis span:nth-child(2)')?.textContent
@@ -369,7 +383,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tileText = (id: string) => (sheet.querySelector<HTMLElement>(`[data-report-region="${id}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
     const tiles = Object.fromEntries(['tile-engineering', 'tile-quality', 'tile-safety', 'tile-critical'].map(id => [id, tileText(id)]))
     const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
-    return { problems, captions, kpiCharts, kpiCategories, kpiBars, trades, firstTrade, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
+    return { problems, captions, kpiCharts, kpiCategories, kpiBars, trades, tradeDates, dateHeadings, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -386,8 +400,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   expect(report.kpiCategories[0]).toHaveLength(8)
   expect(report.kpiCategories[1]).toEqual(report.kpiCategories[0])
   expect(report.kpiBars.every(count => count > 0 && count <= 16)).toBe(true)
-  expect(report.firstTrade).toContain('Plan start 1 Jun 2558%Plan finish 30 Nov 2659%')
-  expect(report.firstTrade).not.toContain('10 Jun 25')
+  expect(report.dateHeadings).toEqual(['Planned start', 'Planned finish'])
+  expect(report.tradeDates).toEqual(['1 Jun 25', '30 Nov 26'])
   expect(report.tradeId).toBe('WGT-014')
   expect(report.phases).toEqual(['General', 'Engineering', 'Construction', 'Handover', 'Authorities', 'Testing & Commissioning'])
   expect(report.durationMarker).toMatch(/^As of 11 Oct 2026$/)

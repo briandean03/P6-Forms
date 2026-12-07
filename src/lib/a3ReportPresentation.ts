@@ -6,6 +6,31 @@ export const a3MockupWidgetIds = [
   'WGT-046', 'WGT-051',
 ] as const
 
+export function isUnassignedA3Label(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'unassigned'
+}
+
+// Clean the A3 copy before any widget sorts, caps or groups its rows.
+export function withoutUnassignedA3Entries(content: Record<string, unknown>): Record<string, unknown> {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+  function clean(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.filter(entry => !isUnassignedA3Label(entry) &&
+        !(isRecord(entry) && Object.values(entry).some(isUnassignedA3Label))).map(clean)
+    }
+    if (isRecord(value)) {
+      return Object.fromEntries(Object.entries(value)
+        .filter(([key, entry]) => !isUnassignedA3Label(key) && !isUnassignedA3Label(entry))
+        .map(([key, entry]) => [key, clean(entry)]))
+    }
+    return value
+  }
+
+  return clean(content) as Record<string, unknown>
+}
+
 // AI attribution is only shown when the widget itself says so. There is no
 // confirmed widget-ID → AI mapping, so nothing is inferred from the widget type.
 export function isAiGeneratedWidget(ast: Record<string, unknown>, content: Record<string, unknown>): boolean {

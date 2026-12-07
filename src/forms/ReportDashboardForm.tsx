@@ -1,7 +1,7 @@
 import { formatReportNarrative, formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import type { ProjectData, Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
-import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
+import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, isUnassignedA3Label, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, withoutUnassignedA3Entries, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -5065,7 +5065,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
       }
     })
     return { code, name: String(label ?? tradeNames?.get(code.trim().toUpperCase()) ?? A3_TRADE_NAMES[code.trim().toUpperCase()] ?? (code || 'Trade')), series }
-  })
+  }).filter(row => !isUnassignedA3Label(row.name))
   const axis = designObject(content.time_axis)
   const dates = rows.flatMap(row => row.series.flatMap(s => [s.from, s.to])).filter((date): date is number => date != null)
   const start = time(axis.start) ?? Math.min(...dates)
@@ -5078,15 +5078,15 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
   const body = !widget || !trades.length ? <div className="a3-empty">No trade progress reported</div>
     : !rows.length ? <div className="a3-empty">No selected trades for this report.</div>
     : <div className={`a3m-trades${rows.length > 10 ? ' a3m-trades-dense' : ''}`}>
-      <div className="a3m-trades-head">
-        <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
-        <span className="a3m-trades-pct-head">Planned dates · %</span>
+      <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
+      <div className="a3m-trade-grid a3m-trade-head">
+        {timeline && <div className="a3m-trades-axis"><span>{month.format(start)}</span><span>{month.format(end)}</span></div>}
+        <span className="a3m-trade-start">Planned start</span>
+        <span className="a3m-trade-finish">Planned finish</span>
+        <span className="a3m-trade-progress">%</span>
       </div>
-      {timeline && <div className="a3m-trades-axis">
-        <span>{month.format(start)}</span><span>{month.format(end)}</span>
-      </div>}
       <div className="a3m-trade-list" style={{ '--a3m-trade-count': rows.length } as React.CSSProperties}>
-        {rows.map((row, index) => <div className="a3m-trade-row" key={`${row.code}-${index}`}>
+        {rows.map((row, index) => <div className="a3m-trade-grid a3m-trade-row" key={`${row.code}-${index}`}>
           <span className="a3m-trade-name">{row.name}</span>
           <div className="a3m-trade-series">
             {row.series.map(({ kind, from, to, percent }) => {
@@ -5095,15 +5095,17 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
               const width = timeline
                 ? from != null && chartEnd != null && chartEnd >= from ? Math.max(0.8, position(chartEnd) - position(from)) : 0
                 : Math.max(0, Math.min(100, percent ?? 0))
-              const plannedDate = isPlanned ? row.series[0].from : row.series[0].to
               return <div key={kind} className="a3m-trade-line" data-series={kind}>
                 <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
                   {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
                 </i>
-                <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{isPlanned ? 'Plan start' : 'Plan finish'} {displayDate(plannedDate)}</span>
-                <span className="a3m-trade-pct" aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>
               </div>
             })}
+          </div>
+          <span className="a3m-trade-dates a3m-trade-start" aria-label="Planned start">{displayDate(row.series[0].from)}</span>
+          <span className="a3m-trade-dates a3m-trade-finish" aria-label="Planned finish">{displayDate(row.series[0].to)}</span>
+          <div className="a3m-trade-series a3m-trade-progress">
+            {row.series.map(({ kind, percent }) => <span key={kind} className="a3m-trade-pct" data-series={kind} aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>)}
           </div>
         </div>)}
       </div>
@@ -5395,7 +5397,11 @@ function A3DashboardPage({ structure, widgets, project = {}, print = false }: A3
   // Map widget_id → DashboardWidget (fetched row)
   const widgetById = useMemo(() => {
     const m: Record<string, DashboardWidget> = {}
-    for (const w of widgets) { if (w.widget_id) m[w.widget_id] = w }
+    for (const widget of widgets) {
+      if (!widget.widget_id) continue
+      const ast = widget.widget_ast
+      m[widget.widget_id] = ast ? { ...widget, widget_ast: withoutUnassignedA3Entries(ast) } : widget
+    }
     return m
   }, [widgets])
 
