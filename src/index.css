@@ -923,7 +923,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trades { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; justify-content: space-between; padding-bottom: 3px; }
 .a3m-trades-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; }
 .a3m-trades-pct-head { font-size: 8.5px; color: #77738d; white-space: nowrap; }
-.a3m-trades { --a3m-trade-name-width: 70px; --a3m-trade-date-width: 96px; --a3m-trade-pct-width: 28px; }
+.a3m-trades { --a3m-trade-name-width: 70px; --a3m-trade-date-width: 64px; --a3m-trade-pct-width: 28px; }
 .a3m-trades-axis { display: flex; justify-content: space-between; margin-left: calc(var(--a3m-trade-name-width) + 5px); margin-right: calc(var(--a3m-trade-date-width) + var(--a3m-trade-pct-width) + 8px); font-size: 8px; color: #77738d; }
 .a3m-trade-row { display: grid; grid-template-columns: var(--a3m-trade-name-width) minmax(0, 1fr); align-items: center; gap: 5px; }
 .a3m-trade-name { font-size: 9px; font-weight: 600; color: #2f2c41; line-height: 1.1; overflow-wrap: anywhere; }

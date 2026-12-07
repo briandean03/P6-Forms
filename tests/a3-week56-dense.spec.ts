@@ -45,7 +45,7 @@ const TRADES = [
   ['ST', 'ST', 58, 59, '2025-06-01', '2026-11-30', '2025-06-10'], ['SW', 'Substructure Works', 57, 54, '2025-07-01', '2027-01-15', '2025-07-05'],
   ['EL', 'Electrical', 8, 8, '2026-01-10', '2027-12-01', '2026-01-20'], ['HV', 'HVAC', 10, 13, '2026-01-10', '2027-11-20', '2026-01-25'],
   ['PL', 'Plumbing', 10, 12, '2026-01-10', '2027-12-01', '2026-01-18'], ['PS', 'Plaster & Screed', 20, 20, '2026-01-01', '2027-10-15', '2026-01-12'],
-  ['GS', 'Glass & Glazing', 100, 0, '2026-06-01', '2026-08-15', '2026-07-20'], ['MT', 'Metal Works', 1, 0, '2026-06-01', '2027-12-01', '2026-06-20'],
+  ['WD', 'WD', 100, 0, '2026-06-01', '2026-08-15', '2026-07-20'], ['MS', 'MS', 1, 0, '2026-06-01', '2027-12-01', '2026-06-20'],
   ['TL', 'Tiling', 2, 0, '2026-06-10', '2027-12-31', '2026-05-15'], ['FC', 'False Ceiling', 6, 1, '2026-06-20', '2027-11-01', '2026-05-15'],
 ] as const
 
@@ -193,6 +193,7 @@ async function mockSupabase(page: Page, scenario: Scenario, includeEarlierWeek =
     let data: unknown = []
     if (table === 'dbp6_0000_projectdata') data = req.headers().accept?.includes('object') ? project : [project]
     if (table === 'p6forms_photoupload') data = PHOTOS.slice(0, 3).map(p => ({ imageurl: `${SUPABASE}/storage/v1/object/public/photos/${p.name}`, description: p.caption }))
+    if (table === 'dbp6_0015_trades') data = [{ dgt_tradecode: 'WD', dgt_tradename: 'Wooden Doors & Joinery' }]
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
     if (table === 'dbp6_0008_dashboard_structures') {
       const structures = includeEarlierWeek ? [structure, earlier] : [structure]
@@ -353,9 +354,10 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     expect(chart).not.toContain('Plumbing (m)')
   }
   expect(report.trades).toEqual(scenario.name === 'week56'
-    ? ['Structural Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'HVAC']
-    : ['Structural Works', ...TRADES.slice(1).map(([, name]) => name)])
-  expect(report.firstTrade).toContain('1 Jun 25 – 30 Nov 2658%10 Jun 25 – —59%')
+    ? ['Structural Works', 'Masonry Block Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'Wooden Doors & Joinery', 'HVAC']
+    : ['Structural Works', ...TRADES.slice(1).map(([code, name]) => code === 'WD' ? 'Wooden Doors & Joinery' : code === 'MS' ? 'Masonry Block Works' : name)])
+  expect(report.firstTrade).toContain('1 Jun 2558%30 Nov 2659%')
+  expect(report.firstTrade).not.toContain('10 Jun 25')
   expect(report.tradeId).toBe('WGT-014')
   expect(report.phases).toEqual(['General', 'Engineering', 'Construction', 'Handover', 'Authorities', 'Testing & Commissioning'])
   expect(report.durationMarker).toMatch(/^As of 11 Oct 2026$/)

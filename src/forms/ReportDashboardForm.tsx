@@ -1,3 +1,4 @@
+import type { Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
@@ -9,7 +10,7 @@ import {
   ReferenceLine, LabelList,
 } from 'recharts'
 import { dashboardDesignStyle, designObject, designNumber, type DesignSpec } from '@/lib/dashboardDesign'
-import { schemaClient } from '@/lib/supabase'
+import { schemaClient, supabase } from '@/lib/supabase'
 import { useNotification } from '@/hooks/useNotification'
 import { Notification } from '@/components/Notification'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -4500,7 +4501,7 @@ const A3PhotoDescriptions = createContext<ReadonlyMap<string, string>>(new Map()
 const photoFileUrl = (photo: Record<string, unknown>) => String(photo.photo_url ?? photo.image_url ?? photo.imageurl ?? '')
 const photoStorageUrl = (url: string) => url.split(/[?#]/, 1)[0]
 
-const A3SelectionsContext = createContext<{ kpis: string[] | null; trades: string[] | null }>({ kpis: null, trades: null })
+const A3SelectionsContext = createContext<{ kpis: string[] | null; trades: string[] | null; tradeNames?: ReadonlyMap<string, string> }>({ kpis: null, trades: null })
 
 function AiStars({ widget }: { widget: DashboardWidget }) {
   const ast = widget.widget_ast ?? {}
@@ -5006,16 +5007,41 @@ function A3HandoverTile({ widget, span }: { widget?: DashboardWidget; span: 'wid
 const A3_TRADE_NAMES: Record<string, string> = {
   ST: 'Structural Works', SW: 'Substructure Works', EL: 'Electrical', PL: 'Plumbing',
   PS: 'Plaster & Screed', FC: 'False Ceiling', HV: 'HVAC Works', TL: 'Tiling',
-  CW: 'Curtain Wall', WP: 'Waterproofing',
+  CW: 'Curtain Wall', WP: 'Waterproofing', MS: 'Masonry Block Works', WD: 'Wooden Doors & Joinery',
+}
+
+function a3TradeRows(content: Record<string, unknown>) {
+  const rows = contentRows(content, 'trades', 'data')
+  return rows.length ? rows : contentRows(designObject(content.data), 'trades')
+}
+
+function reportedTradeName(row: Record<string, unknown>) {
+  const code = tradeCodeOf(row).trim().toUpperCase()
+  return [row.trade_name, row.trade_label].find((value): value is string => typeof value === 'string'
+    && value.trim().length > 0 && value.trim().toUpperCase() !== code)?.trim()
+}
+
+async function loadA3TradeNames(widgets: DashboardWidget[], signal: AbortSignal) {
+  const widget = widgets.find(row => row.widget_id === 'WGT-014')
+  const codes = [...new Set(a3TradeRows(widgetContent(widget)).filter(row => !reportedTradeName(row))
+    .map(row => tradeCodeOf(row).trim().toUpperCase()).filter(Boolean))]
+  const names = new Map<string, string>()
+  if (!codes.length) return names
+  const { data } = await supabase.from('dbp6_0015_trades')
+    .select('dgt_tradecode, dgt_tradename').in('dgt_tradecode', codes)
+    .returns<Pick<Trades, 'dgt_tradecode' | 'dgt_tradename'>[]>().abortSignal(signal)
+  for (const row of data ?? []) {
+    if (row.dgt_tradecode && row.dgt_tradename?.trim()) names.set(row.dgt_tradecode.trim().toUpperCase(), row.dgt_tradename.trim())
+  }
+  return names
 }
 
 function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: {
   widget?: DashboardWidget; dataDate: string; fallbackCodes?: string[]; embedded?: boolean
 }) {
-  const { trades: selectedTrades } = useContext(A3SelectionsContext)
+  const { trades: selectedTrades, tradeNames } = useContext(A3SelectionsContext)
   const content = widgetContent(widget)
-  const rows = contentRows(content, 'trades', 'data')
-  const trades = rows.length ? rows : contentRows(designObject(content.data), 'trades')
+  const trades = a3TradeRows(content)
   const defaultTrades = defaultTradeCodes.filter(code => trades.some(row => tradeCodeOf(row) === code))
   const codes = selectedTrades ?? (defaultTrades.length ? defaultTrades : fallbackCodes)
   const shown = codes ? codes.flatMap(code => trades.filter(row => tradeCodeOf(row) === code)) : trades
@@ -5026,8 +5052,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
   const dataDateTime = time(dataDate)
   const limited = shown.slice(0, 10).map(row => {
     const code = tradeCodeOf(row)
-    const label = [row.trade_name, row.trade_label].find(value => typeof value === 'string'
-      && value.trim().length > 0 && value.trim().toUpperCase() !== code.toUpperCase())
+    const label = reportedTradeName(row)
     const series = (['planned', 'actual'] as const).map(kind => {
       const nested = designObject(row[kind])
       return {
@@ -5037,7 +5062,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
         percent: numeric(nested.cumulative_percent_complete ?? row[`trade_cumulative_${kind}_percent_complete`] ?? row[`${kind}_cumulative_percent`]),
       }
     })
-    return { code, name: String(label ?? A3_TRADE_NAMES[code] ?? (code || 'Trade')), series }
+    return { code, name: String(label ?? tradeNames?.get(code.trim().toUpperCase()) ?? A3_TRADE_NAMES[code.trim().toUpperCase()] ?? (code || 'Trade')), series }
   })
   const axis = designObject(content.time_axis)
   const dates = limited.flatMap(row => row.series.flatMap(s => [s.from, s.to])).filter((date): date is number => date != null)
@@ -5053,7 +5078,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
     : <div className="a3m-trades">
       <div className="a3m-trades-head">
         <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
-        <span className="a3m-trades-pct-head">Start – Finish · %</span>
+        <span className="a3m-trades-pct-head">Planned start / finish · %</span>
       </div>
       {timeline && <div className="a3m-trades-axis">
         <span>{month.format(start)}</span><span>{month.format(end)}</span>
@@ -5067,11 +5092,12 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
             const width = timeline
               ? from != null && chartEnd != null && chartEnd >= from ? Math.max(0.8, position(chartEnd) - position(from)) : 0
               : Math.max(0, Math.min(100, percent ?? 0))
+            const plannedDate = isPlanned ? row.series[0].from : row.series[0].to
             return <div key={kind} className="a3m-trade-line" data-series={kind}>
               <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
                 {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
               </i>
-              <span className="a3m-trade-dates" aria-label={`${kind} dates`}>{displayDate(from)} – {displayDate(to)}</span>
+              <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{displayDate(plannedDate)}</span>
               <span className="a3m-trade-pct" aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>
             </div>
           })}
@@ -5630,7 +5656,9 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
   trades: string[] | null
   onDone: (error?: string) => void
 }) {
-  const [descriptions, setDescriptions] = useState<ReadonlyMap<string, string>>(new Map())
+  const [{ descriptions, tradeNames }, setReferences] = useState(() => ({
+    descriptions: new Map<string, string>(), tradeNames: new Map<string, string>(),
+  }))
   const tok = useMemo(() => buildTokenResolver(designObject(design)), [design])
   const layout = useMemo(() => {
     const layout = parseJsonCol(structure.a3_layout) as A3Layout | null
@@ -5643,9 +5671,12 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
     const controller = new AbortController()
     async function run() {
       try {
-        const captions = await loadA3PhotoDescriptions(schemaName, widgets, controller.signal)
+        const [descriptions, tradeNames] = await Promise.all([
+          loadA3PhotoDescriptions(schemaName, widgets, controller.signal),
+          loadA3TradeNames(widgets, controller.signal),
+        ])
         if (controller.signal.aborted) return
-        flushSync(() => setDescriptions(captions))
+        flushSync(() => setReferences({ descriptions, tradeNames }))
         await printDashboard(controller.signal)
         if (!controller.signal.aborted) onDone()
       } catch {
@@ -5658,7 +5689,7 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
 
   return <DesignContext.Provider value={tok}>
     <DataDateContext.Provider value={structure.data_date ?? ''}>
-      <A3SelectionsContext.Provider value={{ kpis, trades }}>
+      <A3SelectionsContext.Provider value={{ kpis, trades, tradeNames }}>
         <A3PhotoDescriptions.Provider value={descriptions}>
           <div className="dashboard-design a3-print-root" style={dashboardDesignStyle(tok.spec, tok)}>
             <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={project} print />
@@ -5695,7 +5726,9 @@ export function ReportDashboardForm({
   const [selectedStructureId, setSelectedStructureId] = useState<string>('')
   const [selectedStructure, setSelectedStructure] = useState<DashboardStructure | null>(null)
   const [widgets, setWidgets] = useState<DashboardWidget[]>([])
-  const [photoDescriptions, setPhotoDescriptions] = useState<ReadonlyMap<string, string>>(new Map())
+  const [{ photoDescriptions, tradeNames }, setReferences] = useState(() => ({
+    photoDescriptions: new Map<string, string>(), tradeNames: new Map<string, string>(),
+  }))
   // true until the first structure+widgets fetch settles — avoids a one-frame "No pages" flash
   const [loadingWidgets, setLoadingWidgets] = useState(true)
   const [activePageId, setActivePageId] = useState<string>('')
@@ -5808,11 +5841,14 @@ export function ReportDashboardForm({
   }, [selectedStructureId, schemaName, projectTextId, a3Mode])
 
   useEffect(() => {
-    setPhotoDescriptions(new Map())
+    setReferences({ photoDescriptions: new Map(), tradeNames: new Map() })
     if (!a3Mode) return
     const controller = new AbortController()
-    loadA3PhotoDescriptions(schemaName, widgets, controller.signal).then(descriptions => {
-      if (!controller.signal.aborted) setPhotoDescriptions(descriptions)
+    Promise.all([
+      loadA3PhotoDescriptions(schemaName, widgets, controller.signal),
+      loadA3TradeNames(widgets, controller.signal),
+    ]).then(([photoDescriptions, tradeNames]) => {
+      if (!controller.signal.aborted) setReferences({ photoDescriptions, tradeNames })
     })
     return () => controller.abort()
   }, [a3Mode, schemaName, widgets])
@@ -5973,6 +6009,7 @@ export function ReportDashboardForm({
             <A3SelectionsContext.Provider value={{
               kpis: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:kpis`),
               trades: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:trades`),
+              tradeNames,
             }}>
               <A3PhotoDescriptions.Provider value={photoDescriptions}>
                 <A3DashboardPage structure={selectedStructure} widgets={widgets} project={project} />
