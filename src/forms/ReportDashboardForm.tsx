@@ -5147,9 +5147,7 @@ function orderA3Phases(rows: Record<string, unknown>[]) {
   return [...rows].sort((a, b) => phaseRank(a) - phaseRank(b))
 }
 
-function A3PhaseAndWeekly({ phase, weekly, weekNum, dataDate }: {
-  phase?: DashboardWidget; weekly?: DashboardWidget; weekNum: string | number; dataDate: string
-}) {
+function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?: DashboardWidget }) {
   const phaseContent = widgetContent(phase)
   const phaseRows = orderA3Phases(contentRows(phaseContent, 'rows', 'data', 'items'))
   const phaseColumns = (phaseContent.columns ? toColSpecs(phaseContent.columns as unknown[]) : phaseRows[0] ? toColSpecs(Object.keys(phaseRows[0])) : []).slice(0, 3)
@@ -5160,27 +5158,7 @@ function A3PhaseAndWeekly({ phase, weekly, weekNum, dataDate }: {
   }) : phaseRows
   const weeklyContent = widgetContent(weekly)
   const xKey = String(weeklyContent.category_field ?? weeklyContent.x_key ?? 'week_label')
-  const weeklyRows = contentRows(weeklyContent, 'data')
-  const reportWeek = numeric(weekNum)
-  const reportDate = Date.parse(dataDate)
-  const rowsByWeek = new Map<number, Record<string, unknown>>()
-  for (const row of weeklyRows) {
-    const label = String(row.week_label ?? row[xKey] ?? '').trim()
-    const labelWeek = /^W(?:eek)?\s*(\d+)$/i.exec(label)?.[1]
-    const periodEnd = Date.parse(String(row.period_end ?? row[xKey] ?? ''))
-    const week = numeric(row.week_num) ?? numeric(labelWeek) ?? numeric(row[xKey])
-      ?? (reportWeek != null && Number.isFinite(reportDate) && Number.isFinite(periodEnd)
-        ? reportWeek + Math.round((periodEnd - reportDate) / (7 * 24 * 60 * 60 * 1000))
-        : null)
-    if (week != null && Number.isInteger(week)) rowsByWeek.set(week, row)
-  }
-  const firstWeek = reportWeek == null ? null : Math.max(1, reportWeek - 6)
-  const weeklyData = firstWeek != null && reportWeek != null && rowsByWeek.size
-    ? Array.from({ length: reportWeek + 3 - firstWeek }, (_, index) => {
-      const week = firstWeek + index
-      return { ...rowsByWeek.get(week), a3_week_label: `W${week}` }
-    })
-    : []
+  const weeklyData = contentRows(weeklyContent, 'data').slice(-9)
   const series = useNormalisedSeries(weeklyContent, xKey).slice(0, 2)
   const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
   return <section className="a3m-card a3m-stack" data-report-region="phase-weekly">
@@ -5194,7 +5172,7 @@ function A3PhaseAndWeekly({ phase, weekly, weekNum, dataDate }: {
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <AreaChart data={weeklyData} margin={{ top: 12, right: 10, bottom: 0, left: -18 }}>
             <CartesianGrid stroke="#ebe8f5" vertical={false} />
-            <XAxis dataKey="a3_week_label" tick={{ fontSize: 8, fill: '#64748b' }} interval={0} tickMargin={3} height={16} />
+            <XAxis dataKey={xKey} tick={{ fontSize: 8, fill: '#64748b' }} interval={0} tickMargin={3} height={16} />
             <YAxis tick={{ fontSize: 8, fill: '#64748b' }} width={36} tickFormatter={fmtAxis} />
             <Legend verticalAlign="top" height={16} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8, top: -4 }} />
             {series.map((s, i) => <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={colors[i]} strokeWidth={1.8}
@@ -5379,7 +5357,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
     </div>
     <div className="a3m-band a3m-band-detail">
       <A3TradeProgress widget={byId('WGT-014')} dataDate={dataDate} />
-      <A3PhaseAndWeekly phase={byId('WGT-013')} weekly={byId('WGT-009')} weekNum={weekNum} dataDate={dataDate} />
+      <A3PhaseAndWeekly phase={byId('WGT-013')} weekly={byId('WGT-009')} />
       <A3EngineeringTable widget={byId('WGT-025')} />
       <A3ManpowerTrades summary={byId('WGT-031')} resources={byId('WGT-032') ?? byId('WGT-033')} />
     </div>
