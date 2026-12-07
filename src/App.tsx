@@ -393,8 +393,13 @@ function App() {
     setShowRunUpdateConfirm(false)
     setRunUpdateLoading(true)
     const projectTextId = selectedProject?.textProjectId || ''
-    const params = new URLSearchParams({ project_id: projectTextId, schema: selectedSchemaName, t: Date.now().toString() })
     try {
+      const params = new URLSearchParams({
+        project_id: projectTextId,
+        schema: selectedSchemaName,
+        t: Date.now().toString(),
+        pipeline_run_id: crypto.randomUUID(),
+      })
       // Step 1 — Webhook 51
       const res51 = await fetch(`https://pmc2p2c.app.n8n.cloud/webhook/70203aa4-fa3c-4a68-a9c4-5454b3ea8dec?${params}`, { method: 'GET' })
       if (!res51.ok) throw new Error(`Webhook 51 failed (${res51.status})`)

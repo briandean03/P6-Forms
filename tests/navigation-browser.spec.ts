@@ -63,7 +63,7 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
     requests.push({ url: route.request().url(), body: route.request().postDataJSON() })
     if (requests.length === 1) updated = true
     await new Promise(resolve => setTimeout(resolve, 150))
-    await route.fulfill({ status: requests.length === 2 ? 500 : 202, body: 'test response' })
+    await route.fulfill({ status: requests.length === 3 ? 500 : 202, body: 'test response' })
   })
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
   await page.getByRole('button', { name: 'Sync', exact: true }).click()
@@ -71,8 +71,14 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   await run.click()
   await expect(page.getByRole('button', { name: 'Running report sequence…' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Run', exact: true }).first()).toBeDisabled()
-  await expect(page.getByText('Webhook 152 (Independent data sources) returned HTTP 500; expected 202.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Webhook 152 (Independent data sources) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
   await expect(run).toBeEnabled()
-  expect(requests).toHaveLength(2)
-  expect(requests[1].body).toEqual({ flow_parameters: { schema: 'test_schema', project_id: 'P2', report_id: 'r54' } })
+  expect(requests).toHaveLength(3)
+  expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String) })
+  expect(requests[2].body).toEqual({ flow_parameters: {
+    ...requests[0].body.flow_parameters as Record<string, unknown>,
+    schema: 'test_schema',
+    project_id: 'P2',
+    report_id: 'r54',
+  } })
 })

@@ -60,6 +60,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     )
   }
 
+  const pipelineRunId = p.pipeline_run_id
+  if (pipelineRunId !== undefined && (
+    typeof pipelineRunId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pipelineRunId)
+  )) {
+    return corsResponse('flow_parameters.pipeline_run_id must be a UUID', 400)
+  }
+
   // Service-role client — required to bypass RLS on the lock table
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -95,6 +103,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       schema_name: p.schema,
       project_id: p.project_id,
       report_id: p.report_id,
+      pipeline_run_id: pipelineRunId,
     })
     .select('job_id')
     .single()

@@ -1,7 +1,9 @@
--- Run this in the Supabase SQL editor (or as a migration).
+-- Run this in the Supabase SQL editor (or as a migration) before deploying invoke-webhook-151.
 -- Creates the report job status table for server-side orchestration of webhook 151 + 150.
 -- pg_cron polls this table every 30 s, checks widget/structure readiness,
 -- calls webhook 150, and updates the status. React subscribes via Realtime.
+
+BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.dbp6_0008_report_jobs (
   job_id        uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -19,15 +21,21 @@ CREATE TABLE IF NOT EXISTS public.dbp6_0008_report_jobs (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- Existing jobs and requests from earlier frontends may have no run ID.
+ALTER TABLE public.dbp6_0008_report_jobs
+  ADD COLUMN IF NOT EXISTS pipeline_run_id uuid;
+
 ALTER TABLE public.dbp6_0008_report_jobs ENABLE ROW LEVEL SECURITY;
 
 -- Browser clients may read job rows to display status.
+DROP POLICY IF EXISTS "Authenticated read" ON public.dbp6_0008_report_jobs;
 CREATE POLICY "Authenticated read"
   ON public.dbp6_0008_report_jobs
   FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Anon read" ON public.dbp6_0008_report_jobs;
 CREATE POLICY "Anon read"
   ON public.dbp6_0008_report_jobs
   FOR SELECT
@@ -35,6 +43,7 @@ CREATE POLICY "Anon read"
   USING (true);
 
 -- No browser writes — only the service-role key (edge functions, pg_cron SECURITY DEFINER) may write.
+DROP POLICY IF EXISTS "No direct browser writes" ON public.dbp6_0008_report_jobs;
 CREATE POLICY "No direct browser writes"
   ON public.dbp6_0008_report_jobs
   FOR ALL
@@ -43,7 +52,18 @@ CREATE POLICY "No direct browser writes"
   WITH CHECK (false);
 
 -- Enable Realtime replication so React can subscribe to row changes.
-ALTER PUBLICATION supabase_realtime ADD TABLE public.dbp6_0008_report_jobs;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'dbp6_0008_report_jobs'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.dbp6_0008_report_jobs;
+  END IF;
+END;
+$$;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -176,11 +196,12 @@ BEGIN
       PERFORM net.http_post(
         url                  := webhook_150,
         body                 := jsonb_build_object(
-                                  'flow_parameters', jsonb_build_object(
-                                    'schema',     job.schema_name,
-                                    'project_id', job.project_id,
-                                    'report_id',  job.report_id::text
-                                  )
+                                  'flow_parameters', jsonb_strip_nulls(jsonb_build_object(
+                                    'schema',          job.schema_name,
+                                    'project_id',      job.project_id,
+                                    'report_id',       job.report_id::text,
+                                    'pipeline_run_id', job.pipeline_run_id
+                                  ))
                                 ),
         timeout_milliseconds := 30000
       );
@@ -201,6 +222,8 @@ $$;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
+COMMIT;
+
 -- Schedule the cron job.
 -- Run this AFTER the function above has been created.
 -- Remove an existing schedule first if re-running: SELECT cron.unschedule('poll-widget-151-jobs');

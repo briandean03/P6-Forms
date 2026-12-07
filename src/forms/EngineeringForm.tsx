@@ -429,7 +429,11 @@ export function EngineeringForm({ projectId, projectTextId, schemaName }: { proj
   const triggerWebhook51 = async () => {
     setWebhookStatus('loading')
     try {
-      const params = new URLSearchParams({ project_id: projectTextId, schema: schemaName })
+      const params = new URLSearchParams({
+        project_id: projectTextId,
+        schema: schemaName,
+        pipeline_run_id: crypto.randomUUID(),
+      })
       await fetch(`https://pmc2p2c.app.n8n.cloud/webhook/70203aa4-fa3c-4a68-a9c4-5454b3ea8dec?${params}`, { method: 'GET' })
       setWebhookStatus('success')
     } catch {
