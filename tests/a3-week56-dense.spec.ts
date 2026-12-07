@@ -47,6 +47,8 @@ const TRADES = [
   ['PL', 'Plumbing', 10, 12, '2026-01-10', '2027-12-01', '2026-01-18'], ['PS', 'Plaster & Screed', 20, 20, '2026-01-01', '2027-10-15', '2026-01-12'],
   ['WD', 'WD', 100, 0, '2026-06-01', '2026-08-15', '2026-07-20'], ['MS', 'MS', 1, 0, '2026-06-01', '2027-12-01', '2026-06-20'],
   ['TL', 'Tiling', 2, 0, '2026-06-10', '2027-12-31', '2026-05-15'], ['FC', 'False Ceiling', 6, 1, '2026-06-20', '2027-11-01', '2026-05-15'],
+  ['CW', 'Aluminum Curtain Walls & Composited', 4, 0, '2026-10-05', '2027-08-24', ''], ['DR', 'Drainage Works', 12, 11, '2026-07-01', '2027-04-15', '2026-07-10'],
+  ['WP', 'Waterproofing Works', 20, 18, '2026-02-05', '2027-11-23', '2026-02-15'], ['FA', 'Fire Alarm Installation', 2, 0, '2026-09-22', '2027-12-01', ''],
 ] as const
 
 function buildWidgets(scenario: Scenario) {
@@ -256,6 +258,9 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   // pdf-parse drops some punctuation and spaces out rotated axis labels, so compare letters and digits only.
   const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '')
   const pdfText = plain(pdf.text)
+  if (scenario.name === 'week56-heavy') {
+    for (const [, name] of TRADES.slice(10)) expect(pdfText).toContain(plain(name))
+  }
   for (const photo of PHOTOS.slice(0, scenario.photos)) expect(pdfText).toContain(plain(photo.caption))
   expect(pdfText).toContain(plain(`3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted`))
   expect(pdfText).toContain(plain(scenario.name === 'week56' ? '2,257 activities' : '2,258 activities'))
@@ -272,7 +277,7 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   if (scenario.risks > 5) expect(pdfText).toContain(plain(`4 of ${scenario.risks} items`))
 })
 
-test('Print report exports the selected online week as a single A3 page', async ({ page }, info) => {
+test('Print report exports the selected online week and all selected trades on one A3 page', async ({ page }, info) => {
   await mockSupabase(page, SCENARIOS[0], true)
   const pdfPath = info.outputPath('online-a3.pdf')
   await page.exposeBinding('captureA3Print', async () => {
@@ -291,6 +296,9 @@ test('Print report exports the selected online week as a single A3 page', async 
   await page.getByRole('button', { name: 'Hide navigation', exact: true }).click()
   await page.getByLabel('Select reporting week').selectOption('s55')
   await page.getByRole('button', { name: 'Plumbing (m)', exact: true }).first().click()
+  for (const code of ['SW', 'DR', 'WP', 'FA']) {
+    await page.getByRole('button', { name: code, exact: true }).click()
+  }
   await page.getByRole('button', { name: 'Print report', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Print report', exact: true })).toBeEnabled({ timeout: 15000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -303,7 +311,10 @@ test('Print report exports the selected online week as a single A3 page', async 
   expect(pdf.text).toMatch(/As of 04 Oct 2026/i)
   expect(pdf.text).not.toMatch(/Week\s*56/i)
   expect(pdf.text).toMatch(/Engineering Submissions Status by Transmittal\s+Type/)
-  expect(pdf.text.replace(/\s/g, '')).not.toContain('Plumbing(m)')
+  const compactPdfText = pdf.text.replace(/\s/g, '')
+  expect(compactPdfText).not.toContain('Plumbing(m)')
+  for (const [, name] of TRADES.slice(10)) expect(compactPdfText).toContain(name.replace(/\s/g, ''))
+  expect(compactPdfText).toContain('SubstructureWorks')
   expect(pdfBytes.toString('latin1')).toMatch(/\/MediaBox\s*\[0 0 119[01](?:\.\d+)? 84[12](?:\.\d+)?\]/)
 })
 
@@ -316,7 +327,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     for (const region of sheet.querySelectorAll<HTMLElement>('[data-report-region]')) {
       const box = region.getBoundingClientRect()
       if (box.bottom > bounds.bottom + 1 || box.right > bounds.right + 1) problems.push(`region outside sheet: ${region.dataset.reportRegion}`)
-      const bodies = [region, ...region.querySelectorAll<HTMLElement>('.a3m-card-body, figcaption, .a3m-tile-value')]
+      const bodies = [region, ...region.querySelectorAll<HTMLElement>('.a3m-card-body, .a3m-trade-list, figcaption, .a3m-tile-value')]
       for (const body of bodies) {
         if (body.scrollHeight > body.clientHeight + 1 || body.scrollWidth > body.clientWidth + 1) {
           problems.push(`clipped content in ${region.dataset.reportRegion}: ${body.className || body.tagName} ${body.scrollWidth}x${body.scrollHeight} > ${body.clientWidth}x${body.clientHeight}`)
@@ -339,6 +350,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tradeCard = sheet.querySelector('.a3m-trade-card')?.getBoundingClientRect()
     if (detailBand && tradeCard && tradeCard.width / detailBand.width < 0.22) problems.push('trade panel too narrow')
     const trades = [...sheet.querySelectorAll('.a3m-trade-name')].map(name => name.textContent)
+    const tradeTrack = sheet.querySelector('.a3m-trade-line i')?.getBoundingClientRect()
+    if (tradeTrack && tradeTrack.width < 45) problems.push('trade progress bars too narrow')
     const firstTrade = sheet.querySelector('.a3m-trade-row')?.textContent ?? ''
     const tradeId = sheet.querySelector('.a3m-trade-card .a3m-widget-id')?.textContent
     const phases = [...sheet.querySelectorAll('.a3m-phase tbody tr td:first-child')].map(cell => cell.textContent)
@@ -368,7 +381,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     expect(chart).toContain('Showing 8 of 11 KPIs')
   }
   expect(report.trades).toEqual(scenario.name === 'week56'
-    ? ['Structural Works', 'Masonry Block Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'Wooden Doors & Joinery', 'HVAC']
+    ? ['Structural Works', 'Masonry Block Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'Aluminum Curtain Walls & Composited', 'Wooden Doors & Joinery', 'HVAC']
     : ['Structural Works', ...TRADES.slice(1).map(([code, name]) => code === 'WD' ? 'Wooden Doors & Joinery' : code === 'MS' ? 'Masonry Block Works' : name)])
   expect(report.kpiCategories[0]).toHaveLength(8)
   expect(report.kpiCategories[1]).toEqual(report.kpiCategories[0])

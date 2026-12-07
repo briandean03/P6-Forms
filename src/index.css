@@ -923,6 +923,7 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trades { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; justify-content: space-between; padding-bottom: 3px; }
 .a3m-trades-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; }
 .a3m-trades-pct-head { font-size: 8.5px; color: #77738d; white-space: nowrap; }
+.a3m-trade-list { display: flex; flex: 1; min-height: 0; flex-direction: column; justify-content: space-between; gap: 4px; }
 .a3m-trades { --a3m-trade-name-width: 80px; --a3m-trade-date-width: 88px; --a3m-trade-pct-width: 28px; }
 .a3m-trades-axis { display: flex; justify-content: space-between; margin-left: calc(var(--a3m-trade-name-width) + 5px); margin-right: calc(var(--a3m-trade-date-width) + var(--a3m-trade-pct-width) + 8px); font-size: 8px; color: #77738d; }
 .a3m-trade-row { display: grid; grid-template-columns: var(--a3m-trade-name-width) minmax(0, 1fr); align-items: center; gap: 5px; }
@@ -935,6 +936,22 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trade-dates { font-size: 8px; line-height: 1.1; text-align: right; color: #625f73; white-space: nowrap; }
 .a3m-trade-pct { font-size: 8.5px; line-height: 1.1; text-align: right; color: #66569a; white-space: nowrap; }
 .a3m-trade-line[data-series="actual"] .a3m-trade-pct { color: #3b7d5f; font-weight: 700; }
+
+/* Keep longer trade selections within the same A3 card. */
+.a3m-trades-dense { --a3m-trade-name-width: 100px; gap: 2px; }
+.a3m-trades-dense .a3m-trade-list {
+  container-type: size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(min-content, 1fr);
+  gap: 1px;
+}
+.a3m-trades-dense .a3m-trade-row { --a3m-trade-row-height: calc(100cqh / var(--a3m-trade-count) - 1px); }
+.a3m-trades-dense .a3m-trade-name { font-size: min(9px, calc(var(--a3m-trade-row-height) * .44)); }
+.a3m-trades-dense .a3m-trade-series { gap: 1px; }
+.a3m-trades-dense .a3m-trade-line i { height: min(5px, calc(var(--a3m-trade-row-height) * .28)); }
+.a3m-trades-dense .a3m-trade-dates,
+.a3m-trades-dense .a3m-trade-pct { font-size: min(8px, calc(var(--a3m-trade-row-height) * .42)); }
 
 /* Phase table + weekly chart */
 .a3m-stack { padding: 10px 12px; gap: 6px; }

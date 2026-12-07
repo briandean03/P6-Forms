@@ -5052,7 +5052,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
     return Number.isFinite(date) ? date : null
   }
   const dataDateTime = time(dataDate)
-  const limited = shown.slice(0, 10).map(row => {
+  const rows = shown.map(row => {
     const code = tradeCodeOf(row)
     const label = reportedTradeName(row)
     const series = (['planned', 'actual'] as const).map(kind => {
@@ -5067,7 +5067,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
     return { code, name: String(label ?? tradeNames?.get(code.trim().toUpperCase()) ?? A3_TRADE_NAMES[code.trim().toUpperCase()] ?? (code || 'Trade')), series }
   })
   const axis = designObject(content.time_axis)
-  const dates = limited.flatMap(row => row.series.flatMap(s => [s.from, s.to])).filter((date): date is number => date != null)
+  const dates = rows.flatMap(row => row.series.flatMap(s => [s.from, s.to])).filter((date): date is number => date != null)
   const start = time(axis.start) ?? Math.min(...dates)
   const end = time(axis.end) ?? Math.max(...dates, dataDateTime ?? -Infinity)
   const timeline = Number.isFinite(start) && Number.isFinite(end) && end > start && dates.length > 0
@@ -5076,8 +5076,8 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
   const month = new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' })
   const displayDate = (date: number | null) => date == null ? '—' : shortDate.format(date)
   const body = !widget || !trades.length ? <div className="a3-empty">No trade progress reported</div>
-    : !limited.length ? <div className="a3-empty">No selected trades for this report.</div>
-    : <div className="a3m-trades">
+    : !rows.length ? <div className="a3-empty">No selected trades for this report.</div>
+    : <div className={`a3m-trades${rows.length > 10 ? ' a3m-trades-dense' : ''}`}>
       <div className="a3m-trades-head">
         <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
         <span className="a3m-trades-pct-head">Planned dates · %</span>
@@ -5085,27 +5085,28 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
       {timeline && <div className="a3m-trades-axis">
         <span>{month.format(start)}</span><span>{month.format(end)}</span>
       </div>}
-      {limited.map((row, index) => <div className="a3m-trade-row" key={`${row.code}-${index}`}>
-        <span className="a3m-trade-name">{row.name}</span>
-        <div className="a3m-trade-series">
-          {row.series.map(({ kind, from, to, percent }) => {
-            const isPlanned = kind === 'planned'
-            const chartEnd = to ?? (isPlanned ? null : dataDateTime)
-            const width = timeline
-              ? from != null && chartEnd != null && chartEnd >= from ? Math.max(0.8, position(chartEnd) - position(from)) : 0
-              : Math.max(0, Math.min(100, percent ?? 0))
-            const plannedDate = isPlanned ? row.series[0].from : row.series[0].to
-            return <div key={kind} className="a3m-trade-line" data-series={kind}>
-              <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
-                {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
-              </i>
-              <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{isPlanned ? 'Plan start' : 'Plan finish'} {displayDate(plannedDate)}</span>
-              <span className="a3m-trade-pct" aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>
-            </div>
-          })}
-        </div>
-      </div>)}
-      {shown.length > limited.length && <small className="a3m-more">+{shown.length - limited.length} more selected trades in dashboard</small>}
+      <div className="a3m-trade-list" style={{ '--a3m-trade-count': rows.length } as React.CSSProperties}>
+        {rows.map((row, index) => <div className="a3m-trade-row" key={`${row.code}-${index}`}>
+          <span className="a3m-trade-name">{row.name}</span>
+          <div className="a3m-trade-series">
+            {row.series.map(({ kind, from, to, percent }) => {
+              const isPlanned = kind === 'planned'
+              const chartEnd = to ?? (isPlanned ? null : dataDateTime)
+              const width = timeline
+                ? from != null && chartEnd != null && chartEnd >= from ? Math.max(0.8, position(chartEnd) - position(from)) : 0
+                : Math.max(0, Math.min(100, percent ?? 0))
+              const plannedDate = isPlanned ? row.series[0].from : row.series[0].to
+              return <div key={kind} className="a3m-trade-line" data-series={kind}>
+                <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
+                  {timeline && dataDateTime != null && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
+                </i>
+                <span className="a3m-trade-dates" aria-label={isPlanned ? 'Planned start' : 'Planned finish'}>{isPlanned ? 'Plan start' : 'Plan finish'} {displayDate(plannedDate)}</span>
+                <span className="a3m-trade-pct" aria-label={`${kind} progress`}>{percent == null ? '—' : `${Math.round(percent)}%`}</span>
+              </div>
+            })}
+          </div>
+        </div>)}
+      </div>
     </div>
   return embedded ? body : <A3Card title="Progress by Trade" region="trade-progress" widget={widget} className="a3m-trade-card">{body}</A3Card>
 }
