@@ -46,25 +46,32 @@ test('restores the project, tab and schema from a section deep link', () => {
   expect(readAppLocation(new URL('https://example.com/'), ['dashboard']).view).toBe('home')
 })
 
-test('posts sequentially in 149/152/151(edge fn) order and returns reportId + jobId', async () => {
+test('shares one run UUID across 149/149B/152/151 and generates a new UUID on rerun', async () => {
   const f = fixture()
   expect(await runReportSync(f.options)).toEqual({ reportId: 'r54', jobId: 'job-1' })
   // Webhook 151 goes to the edge function URL, not the n8n URL.
   // Webhook 150 is NOT dispatched by the browser — pg_cron handles it server-side.
-  expect(f.calls).toHaveLength(3)
-  expect(f.calls[0].url.toString()).toBe(REPORT_WEBHOOKS[0].url)
-  expect(f.calls[1].url.toString()).toBe(REPORT_WEBHOOKS[1].url)
-  expect(f.calls[2].url.toString()).toBe(EDGE_FN_URL)
+  expect(f.calls.map(call => call.url.toString())).toEqual([
+    ...REPORT_WEBHOOKS.slice(0, 3).map(step => step.url),
+    EDGE_FN_URL,
+  ])
+  const pipelineRunId = JSON.parse(String(f.calls[0].init?.body)).flow_parameters.pipeline_run_id
+  expect(pipelineRunId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
   for (const [index, call] of f.calls.entries()) {
     expect(call.init?.method).toBe('POST')
     expect(call.url.search).toBe('')
     expect(JSON.parse(String(call.init?.body))).toEqual({ flow_parameters: {
-      schema: 'other_project', project_id: 'P2', ...(index ? { report_id: 'r54' } : {}),
+      schema: 'other_project', project_id: 'P2', pipeline_run_id: pipelineRunId, ...(index ? { report_id: 'r54' } : {}),
     } })
   }
-  // Calls 0, 1 (non-151) have no Authorization header
-  expect((f.calls[0].init?.headers as Record<string, string>)?.['Authorization']).toBeUndefined()
-  expect((f.calls[1].init?.headers as Record<string, string>)?.['Authorization']).toBeUndefined()
+  for (const call of f.calls.slice(0, 3)) {
+    expect((call.init?.headers as Record<string, string>)?.['Authorization']).toBeUndefined()
+  }
+
+  const rerun = fixture()
+  await runReportSync(rerun.options)
+  const rerunId = JSON.parse(String(rerun.calls[0].init?.body)).flow_parameters.pipeline_run_id
+  expect(rerunId).not.toBe(pipelineRunId)
 })
 
 for (const status of [204, 400, 500]) test(`stops at a non-202 response (${status})`, async () => {
@@ -73,7 +80,7 @@ for (const status of [204, 400, 500]) test(`stops at a non-202 response (${statu
     f.calls.push({ url: new URL(String(url)), init })
     return new Response(null, { status })
   }) as typeof fetch
-  await expect(runReportSync(f.options)).rejects.toThrow('expected 202')
+  await expect(runReportSync(f.options)).rejects.toThrow('expected 200 or 202')
   expect(f.calls).toHaveLength(1)
   expect(f.statuses.at(-1)).toBe('149:error')
 })
@@ -89,10 +96,10 @@ test('does not start a later workflow before the earlier request has resolved', 
   }) as typeof fetch
   const run = runReportSync(f.options)
   await expect.poll(() => f.calls.length).toBe(1)
-  expect(f.statuses).not.toContain('152:loading')
+  expect(f.statuses).not.toContain('149B:loading')
   release(new Response('', { status: 202 }))
   await run
-  expect(f.calls).toHaveLength(3)   // 149, 152, edge-fn-151 — 150 is server-side
+  expect(f.calls).toHaveLength(4)   // 149, 149B, 152, edge-fn-151 — 150 is server-side
 })
 
 test('does not pass an old report ID downstream if calculations never update', async () => {
@@ -106,10 +113,10 @@ test('stops at the failing later webhook and surfaces its identity', async () =>
   const f = fixture()
   f.options.fetchRequest = (async (url, init) => {
     f.calls.push({ url: new URL(String(url)), init })
-    return new Response('workflow failed', { status: f.calls.length === 3 ? 503 : 202 })
+    return new Response('workflow failed', { status: f.calls.length === 4 ? 503 : 202 })
   }) as typeof fetch
   await expect(runReportSync(f.options)).rejects.toThrow('151 (Widget generator)')
-  expect(f.calls).toHaveLength(3)
+  expect(f.calls).toHaveLength(4)
   expect(f.statuses.at(-1)).toBe('151:error')
 })
 
@@ -129,8 +136,8 @@ test('honours cancellation and metadata errors before calling later workflows', 
 test('webhook 151 is sent to the edge function URL, not the n8n webhook URL', async () => {
   const f = fixture()
   await runReportSync(f.options)
-  expect(f.calls[2].url.toString()).toBe(EDGE_FN_URL)
-  expect(f.calls[2].url.toString()).not.toBe(REPORT_WEBHOOKS[2].url)
+  expect(f.calls[3].url.toString()).toBe(EDGE_FN_URL)
+  expect(f.calls[3].url.toString()).not.toBe(REPORT_WEBHOOKS[3].url)
 })
 
 test('throws if edge function does not return a request_id', async () => {
@@ -172,8 +179,8 @@ test('step 151 is marked accepted immediately after the edge function responds �
 test('step 150 is not dispatched by the browser — pg_cron handles it server-side', async () => {
   const f = fixture()
   await runReportSync(f.options)
-  // Only 3 calls: 149, 152, edge-fn-151. 150 is NOT called by runReportSync.
-  expect(f.calls).toHaveLength(3)
+  // Only 4 calls: 149, 149B, 152, edge-fn-151. 150 is NOT called by runReportSync.
+  expect(f.calls).toHaveLength(4)
   const urls = f.calls.map(c => c.url.toString())
-  expect(urls).not.toContain(REPORT_WEBHOOKS[3].url)
+  expect(urls).not.toContain(REPORT_WEBHOOKS[4].url)
 })

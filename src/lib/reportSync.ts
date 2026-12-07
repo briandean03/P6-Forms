@@ -41,6 +41,7 @@ export async function runReportSync(options: {
   if (!schema || schema === 'public' || !projectId)
     throw new Error('Select a project with its own schema before generating reports.')
 
+  const pipelineRunId = crypto.randomUUID()
   const request = options.fetchRequest ?? fetch
   const edgeFunctionUrl =
     options.edgeFunctionUrl ??
@@ -61,7 +62,7 @@ export async function runReportSync(options: {
       onStep(step.id, 'loading')
 
       // n8n reads these fields from $json.body.flow_parameters.
-      const parameters: Record<string, string> = { schema, project_id: projectId }
+      const parameters: Record<string, string> = { schema, project_id: projectId, pipeline_run_id: pipelineRunId }
       if (step.id !== '149') {
         if (!reportId) throw new Error('No calculation report ID is available.')
         parameters.report_id = reportId

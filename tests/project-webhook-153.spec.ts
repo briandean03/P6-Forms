@@ -32,7 +32,7 @@ for (const hasReport of [true, false]) test(`webhook 153 keeps schema and curren
   await webhook.getByRole('button', { name: 'Run', exact: true }).click()
   if (hasReport) {
     await expect(webhook.getByRole('button', { name: 'Success', exact: true })).toBeVisible()
-    expect(calls).toEqual([{ flow_parameters: { schema: 'test_schema', project_id: 'P2', report_id: 'report-56' } }])
+    expect(calls).toEqual([{ flow_parameters: { schema: 'test_schema', project_id: 'P2', report_id: 'report-56', pipeline_run_id: expect.stringMatching(/^[0-9a-f-]{36}$/i) } }])
   } else {
     await expect(webhook.getByRole('button', { name: 'Failed: Retry', exact: true })).toBeVisible()
     expect(calls).toEqual([])

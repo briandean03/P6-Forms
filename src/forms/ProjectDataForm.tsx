@@ -484,11 +484,12 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
     if (reportSyncAbort.current) return
     setWebhookStatus(prev => ({ ...prev, [id]: 'loading' }))
     try {
+      const pipelineRunId = crypto.randomUUID()
       if (id === '146') {
         await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ flow_parameters: { schema: schemaName } }),
+          body: JSON.stringify({ flow_parameters: { schema: schemaName, pipeline_run_id: pipelineRunId } }),
         })
         setWebhookStatus(prev => ({ ...prev, [id]: 'success' }))
         setReportPolling(true)
@@ -511,11 +512,21 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ flow_parameters: { schema: schemaName, project_id: projectTextId, report_id: reportRow.report_id } }),
+          body: JSON.stringify({ flow_parameters: {
+            schema: schemaName,
+            project_id: projectTextId,
+            report_id: reportRow.report_id,
+            pipeline_run_id: pipelineRunId,
+          } }),
         })
         setWebhookStatus(prev => ({ ...prev, [id]: 'success' }))
       } else {
-        const params = new URLSearchParams({ project_id: projectTextId, schema: schemaName, t: Date.now().toString() })
+        const params = new URLSearchParams({
+          project_id: projectTextId,
+          schema: schemaName,
+          t: Date.now().toString(),
+          pipeline_run_id: pipelineRunId,
+        })
         await fetch(`${url}?${params}`, { method })
         setWebhookStatus(prev => ({ ...prev, [id]: 'success' }))
       }
