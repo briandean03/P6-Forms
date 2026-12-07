@@ -1,5 +1,5 @@
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
-import { a3MockupWidgetIds, findMetric, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
+import { a3MockupWidgetIds, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -4937,20 +4937,10 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
   const engineering = byId('WGT-005'), quality = byId('WGT-006'), manpower = byId('WGT-031'), payments = byId('WGT-042')
   const safety = byId('WGT-046'), handover = byId('WGT-051'), schedule = byId('WGT-003')
 
-  const eng = widgetMetrics(widgetContent(engineering))
-  const submitted = findMetric(eng, /submitted_to_(data_?)?date/, /^submitted/i)
-  const total = findMetric(eng, /total_transmittals/)
-  const overdue = findMetric(eng, /overdue_not_submitted/, /overdue/i)
-
-  const qualityContent = widgetContent(quality)
-  const qualityMetrics = widgetMetrics(qualityContent)
-  const statusRows = [...contentRows(qualityContent, 'data'), ...qualityMetrics.flatMap(m => contentRows(m, 'data'))]
-  const statusCount = (pattern: RegExp) => {
-    const row = statusRows.find(r => [r.status_label, r.status, r.status_code, r.label].some(value => value != null && pattern.test(String(value))))
-    return row ? numeric(row.count ?? row.value) : numeric(findMetric(qualityMetrics, pattern)?.value)
-  }
-  const openItems = statusCount(/^(open|opn)/i), closedItems = statusCount(/^(clos|cls)/i)
-  const agedOpen = findMetric(qualityMetrics, /^open_over_14_days$/, /14|aged|overdue/i)
+  const engineeringBreakdown = byId('WGT-025')
+  const qualityBreakdown = byId('WGT-029')
+  const { submitted, total, overdue } = engineeringTileCounts(widgetContent(engineering), widgetContent(engineeringBreakdown))
+  const { open: openItems, closed: closedItems, agedOpen } = qualityTileCounts(widgetContent(quality), widgetContent(qualityBreakdown))
 
   const manpowerMetrics = widgetMetrics(widgetContent(manpower))
   const actualManpower = findMetric(manpowerMetrics, /^actual[ _-]?manpower$/i, /actual manpower/i)
@@ -4974,12 +4964,12 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
     ?? findMetric(widgetMetrics(widgetContent(byId('WGT-002'))), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
 
   return <div className="a3m-tiles">
-    <A3Tile region="tile-engineering" label="Overall Engineering" color={A3_MOCK_COLORS.engineering} widget={engineering}
-      value={submitted ? `${fmtCount(submitted.value)}${total ? ` of ${fmtCount(total.value)}` : ''} submitted` : 'Not reported'}
-      line={overdue && `${fmtCount(overdue.value)} overdue not submitted`} note="Transmittal submissions to data date" />
-    <A3Tile region="tile-quality" label="Overall Quality" color={A3_MOCK_COLORS.quality} widget={quality}
+    <A3Tile region="tile-engineering" label="Overall Engineering" color={A3_MOCK_COLORS.engineering} widget={engineering ?? engineeringBreakdown}
+      value={submitted != null ? `${fmtCount(submitted)}${total != null ? ` of ${fmtCount(total)}` : ''} submitted` : 'Not reported'}
+      line={overdue != null && `${fmtCount(overdue)} overdue not submitted`} note="Transmittal submissions to data date" />
+    <A3Tile region="tile-quality" label="Overall Quality" color={A3_MOCK_COLORS.quality} widget={quality ?? qualityBreakdown}
       value={openItems != null ? `${fmtCount(openItems)} open items` : 'Not reported'}
-      line={closedItems != null && `${fmtCount(closedItems)} closed`} note={agedOpen && `${fmtCount(agedOpen.value)} open > 14 days`} />
+      line={closedItems != null && `${fmtCount(closedItems)} closed`} note={agedOpen != null && `${fmtCount(agedOpen)} open > 14 days`} />
     <A3Tile region="tile-manpower" label="Actual Manpower" color={A3_MOCK_COLORS.actual} widget={manpower}
       value={fmtCount(actualManpower?.value)} line="workers on site" note={plannedManpower && `${fmtCount(plannedManpower.value)} planned`} />
     <A3Tile region="tile-payment" label="Total Payment to Date" color={A3_MOCK_COLORS.actual} widget={payments}
@@ -5117,19 +5107,11 @@ function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?:
 }
 
 function A3EngineeringTable({ widget }: { widget?: DashboardWidget }) {
-  const rows = contentRows(widgetContent(widget), 'rows').filter(row => row.row_type === 'transmittal_type')
-  const tableRows = rows.map(row => {
-    const total = numeric(row.total_transmittals)
-    const statuses = ['A', 'B', 'C', 'D', 'UR'].map(key => numeric(row[key]))
-    const submitted = statuses.some(v => v != null) ? statuses.reduce<number>((sum, v) => sum + (v ?? 0), 0) : numeric(row.submitted)
-    const balance = total != null && submitted != null ? Math.max(0, total - submitted) : null
-    return {
-      type: String(row.label ?? row.transmittal_type_label ?? row.transmittal_type ?? row.row_id ?? ''),
-      total: total == null ? '—' : fmtCount(total), submitted: submitted == null ? '—' : fmtCount(submitted), balance: balance == null ? '—' : fmtCount(balance),
-      __color_submitted: A3_MOCK_COLORS.actual, __color_balance: balance ? A3_MOCK_COLORS.quality : undefined,
-      __total: total ?? 0, __submitted: submitted ?? 0, __balance: balance ?? 0,
-    }
-  })
+  const tableRows = engineeringTransmittalTypes(widgetContent(widget)).map(({ type, total, submitted, balance }) => ({
+    type, total: fmtCount(total), submitted: fmtCount(submitted), balance: fmtCount(balance),
+    __color_submitted: A3_MOCK_COLORS.actual, __color_balance: balance ? A3_MOCK_COLORS.quality : undefined,
+    __total: total ?? 0, __submitted: submitted ?? 0, __balance: balance ?? 0,
+  }))
   const sum = (key: '__total' | '__submitted' | '__balance') => tableRows.reduce((acc, row) => acc + row[key], 0)
   const columns: ColSpec[] = [
     { key: 'type', label: 'Transmittal Type' }, { key: 'total', label: 'Total Transmittals' },
@@ -5673,20 +5655,22 @@ export function ReportDashboardForm({
         const db = schemaClient(schemaName)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const anyDb = db as any
-        const [structRes, widgetRes] = await Promise.all([
-          anyDb.from('dbp6_0008_dashboard_structures')
-            .select(STRUCTURE_FULL_COLS)
-            .eq('structure_id', selectedStructureId)
-            .maybeSingle(),
-          anyDb.from('dbp6_0008_dashboard_widgets')
-            .select('widget_record_id, structure_id, page_id, widget_id, widget_order, widget_title, widget_type, widget_ast')
-            .eq('structure_id', selectedStructureId)
-            .order('widget_order', { ascending: true }),
-        ])
+        const structRes = await anyDb.from('dbp6_0008_dashboard_structures')
+          .select(STRUCTURE_FULL_COLS)
+          .eq('structure_id', selectedStructureId)
+          .maybeSingle()
         if (cancelled) return
         if (structRes.error) throw structRes.error
-        if (widgetRes.error) throw widgetRes.error
         const sRow = structRes.data as DashboardStructure | null
+        const widgetQuery = anyDb.from('dbp6_0008_dashboard_widgets')
+          .select('widget_record_id, structure_id, page_id, widget_id, widget_order, widget_title, widget_type, widget_ast')
+        // Widget records are keyed by report and can retain a prior structure after regeneration.
+        const widgetRes = await (a3Mode && sRow?.report_id
+          ? widgetQuery.eq('project_id', projectTextId).eq('report_id', sRow.report_id)
+          : widgetQuery.eq('structure_id', selectedStructureId))
+          .order('widget_order', { ascending: true })
+        if (cancelled) return
+        if (widgetRes.error) throw widgetRes.error
         let designQuery = anyDb.from('dbp6_0008_dashboard_designs')
           .select('design_id, design_name, design_version, design_specification, is_approved, is_default')
         const layout = parseJsonCol(sRow?.a3_layout) as A3Layout | null
@@ -5722,7 +5706,7 @@ export function ReportDashboardForm({
     }
     load()
     return () => { cancelled = true }
-  }, [selectedStructureId, schemaName])
+  }, [selectedStructureId, schemaName, projectTextId, a3Mode])
 
   useEffect(() => {
     setPhotoDescriptions(new Map())

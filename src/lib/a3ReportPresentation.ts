@@ -72,6 +72,75 @@ export const numeric = (value: unknown): number | null => {
   return null
 }
 
+// Group rows carry the aggregate for each transmittal type. Discipline and
+// detail rows repeat parts of those counts and must be excluded from totals.
+export function engineeringTransmittalTypes(content: Record<string, unknown>) {
+  return asRecords(content.rows).filter(row => row.row_type === 'transmittal_type').map(row => {
+    const total = numeric(row.total_transmittals)
+    const counts = ['A', 'B', 'C', 'D', 'UR'].map(status => numeric(row[status]))
+    const submitted = numeric(row.submitted) ?? (counts.some(count => count != null)
+      ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null)
+    return {
+      type: String(row.label ?? row.transmittal_type_label ?? row.transmittal_type ?? row.row_id ?? ''),
+      total, submitted,
+      balance: total != null && submitted != null ? Math.max(0, total - submitted) : null,
+    }
+  })
+}
+
+function sumKnown(values: (number | null)[]): number | null {
+  return values.length && values.every(value => value != null)
+    ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null
+}
+
+export function engineeringTileCounts(summary: Record<string, unknown>, breakdown: Record<string, unknown>) {
+  const metrics = widgetMetrics(summary).filter(metric => numeric(metric.value) != null)
+  const components = asRecords(summary.components)
+  const donut = components.find(component => component.component_type === 'donut_chart')
+  const chart = { ...donut, ...asObject(donut?.content) }
+  const annotations = { ...asObject(summary.submission_annotation), ...asObject(chart.submission_annotation) }
+  const rows = engineeringTransmittalTypes(breakdown)
+  return {
+    submitted: numeric(findMetric(metrics, /submitted_to_(data_?)?date/i, /^submitted/i)?.value)
+      ?? numeric(annotations.submitted_to_datadate ?? annotations.submitted_to_date)
+      ?? sumKnown(rows.map(row => row.submitted)),
+    total: numeric(findMetric(metrics, /total_transmittals/i)?.value)
+      ?? numeric(annotations.total_transmittals) ?? sumKnown(rows.map(row => row.total)),
+    overdue: numeric(findMetric(metrics, /overdue_not_submitted/i)?.value)
+      ?? numeric(annotations.overdue_not_submitted),
+  }
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+export function qualityTileCounts(summary: Record<string, unknown>, breakdown: Record<string, unknown>) {
+  const donut = asRecords(summary.components).find(component => component.component_type === 'donut_chart')
+  const distribution = asObject(summary.status_distribution ?? summary.distribution)
+  const statusRows = [summary, asObject(donut?.content ?? donut), distribution]
+    .flatMap(source => ['data', 'segments', 'slices'].flatMap(key => asRecords(source[key])))
+  const metrics = widgetMetrics(summary).filter(metric => numeric(metric.value) != null)
+  const status = (pattern: RegExp) => statusRows
+    .filter(row => [row.status_code, row.status_label, row.status, row.code, row.label].some(value => pattern.test(String(value ?? ''))))
+    .map(row => numeric(row.count ?? row.value)).find(value => value != null)
+  const total = asObject(breakdown.totals)
+  const rows = asRecords(breakdown.rows)
+  const isTotal = (row: Metric) => /^(all|total)$/i.test(String(row.discipline_code ?? row.discipline_name ?? ''))
+  const totalRow = rows.find(isTotal)
+  const disciplines = rows.filter(row => !isTotal(row))
+  const breakdownCount = (key: string) => numeric(total[key]) ?? numeric(totalRow?.[key])
+    ?? sumKnown(disciplines.map(row => numeric(row[key])))
+  return {
+    open: status(/^(opn|open)$/i) ?? numeric(findMetric(metrics, /^open(_items)?(_count)?$/i, /^open items$/i)?.value)
+      ?? breakdownCount('open_items_count'),
+    closed: status(/^(cls|closed)$/i) ?? numeric(findMetric(metrics, /^closed(_items)?(_count)?$/i, /^closed items$/i)?.value)
+      ?? numeric(total.closed_items_count) ?? numeric(totalRow?.closed_items_count),
+    agedOpen: numeric(findMetric(metrics, /^open_over_14_days$|^overdue_items_count$/i, /open.*14 days/i)?.value)
+      ?? breakdownCount('overdue_items_count'),
+  }
+}
+
 // Weekly reports cover the seven days ending on the data date.
 export function reportingWeek(dataDate: string | null | undefined): { start: Date; end: Date } | null {
   if (!dataDate) return null
