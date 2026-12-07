@@ -66,21 +66,30 @@ function buildWidgets(scenario: Scenario) {
     { widget_id: 'WGT-003', widget_title: 'Executive Schedule Position', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'forecast_completion_date', label: 'Forecast Completion', value: '2027-12-31' },
       { key: 'current_project_delay', label: 'Current Delay', value: 0, unit: 'days' },
-      { key: 'critical_activities', label: 'Critical Activities', value: 2257, unit: 'activities', data_type: 'count', comparison_label: 'Critical activities in previous reporting week (W55)', comparison_value: 2190 },
+      { key: 'critical_activities', label: 'Critical Activities', value: scenario.name === 'week56' ? 2257 : null, unit: 'activities', data_type: 'count', comparison_label: 'Critical activities in previous reporting week (W55)', comparison_value: 2190 },
       { key: 'schedule_status', label: 'Schedule Status', value: 'On Schedule' },
     ] } } },
-    { widget_id: 'WGT-005', widget_title: 'Overall Engineering Status', widget_type: 'status_summary', widget_ast: { content: {
-      headline_metrics: [
-        { key: 'planned_submissions_to_datadate', label: 'Planned Submissions to Data Date', value: 4944, unit: 'transmittals' },
-        { key: 'submitted_to_datadate', label: 'Submitted to Date', value: 3281, unit: 'transmittals' },
-        { key: 'overdue_not_submitted', label: 'Overdue Not Submitted', value: 1663, unit: 'transmittals' },
+    { widget_id: 'WGT-016', widget_title: 'Critical and Longest-Path Summary', widget_type: 'kpi_group', widget_ast: { content: {
+      metrics: [
+        { key: 'near_critical_activity_count', label: 'Near-Critical Activities', value: 1099 },
+        { key: 'critical_activity_count', label: 'Critical Activities', display_value: '2,258', unit: 'activities' },
       ],
-      supporting_metrics: [{ key: 'total_transmittals', label: 'Total Transmittals', value: 5197, unit: 'transmittals' }],
     } } },
-    { widget_id: 'WGT-006', widget_title: 'QA/QC Status', widget_type: 'donut_chart', widget_ast: { content: {
-      data: [{ status_code: 'OPN', count: 8 }, { status_code: 'CLS', count: 88 }],
-      summary: { open_count: 8, closed_count: 88, open_over_14_days: 7 },
-    } } },
+    ...(scenario.name === 'week56' ? [
+      { widget_id: 'WGT-005', widget_title: 'Overall Engineering Status', widget_type: 'composite', widget_ast: { content: {
+        context_metrics: [{ key: 'total_transmittals', value: 5197 }],
+        components: [{ component_type: 'donut_chart', submission_annotation: { submitted_to_datadate: 3281, overdue_not_submitted: 1663 } }],
+      } } },
+      { widget_id: 'WGT-006', widget_title: 'QA/QC Status', widget_type: 'composite', widget_ast: { content: {
+        components: [{ component_type: 'donut_chart', content: { data: [{ status_code: 'OPN', count: 8 }, { status_code: 'CLS', count: 88 }] } }],
+        summary: { open_over_14_days: 7 },
+      } } },
+    ] : [
+      { widget_id: 'WGT-029', widget_title: 'Quality by Discipline', widget_type: 'grouped_bar_chart', widget_ast: { content: {
+        totals: { closed_items_count: 88 },
+        rows: [{ discipline_code: 'CIV', open_items_count: 6, overdue_items_count: 5 }, { discipline_code: 'MEP', open_items_count: 2, overdue_items_count: 2 }],
+      } } },
+    ]),
     { widget_id: 'WGT-031', widget_title: 'Current Manpower Summary', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'actual_manpower', label: 'Actual Manpower', value: 1204, unit: 'workers' },
       { key: 'planned_manpower', label: 'Planned Manpower', value: 1073, unit: 'workers' },
@@ -122,7 +131,7 @@ function buildWidgets(scenario: Scenario) {
       data: [[1.3, 0.3], [1.7, 0.2], [1.0, 0.2], [1.1, 0], [1.2, 0.5], [1.3, 0.6], [1.2, 1.4], [1.0, 0], [1.0, 1.9]].map(([planned, actual], i) => ({ week_label: `W${48 + i}`, planned, actual })),
     } } },
     { widget_id: 'WGT-025', widget_title: 'Engineering Submissions Status', widget_type: 'hierarchical_table', widget_ast: { content: { rows: [
-      ['PRQ', 'Prequalification', 87, 85], ['DWG', 'Shop Drawings', 4714, 3080], ['MAT', 'Material Submittals', 276, 183], ['MST', 'Method Statements', 116, 116],
+      ['PRQ', 'Prequalification', 87, 85], ['DWG', 'Shop Drawings', 4714, 2897], ['MAT', 'Material Submittals', 276, 183], ['MST', 'Method Statements', 116, 116],
     ].map(([code, label, total, submitted]) => ({ row_id: `transmittal_type:${code}`, row_type: 'transmittal_type', label, total_transmittals: total, A: Math.round(Number(submitted) * 0.5), B: Math.round(Number(submitted) * 0.3), C: Math.round(Number(submitted) * 0.1), D: 0, UR: Number(submitted) - Math.round(Number(submitted) * 0.5) - Math.round(Number(submitted) * 0.3) - Math.round(Number(submitted) * 0.1) })) } } },
     { widget_id: 'WGT-032', widget_title: 'Manpower by Resource', widget_type: 'grouped_bar_chart', widget_ast: { content: {
       data: [['Steel Fixer', 149, 380], ['General Helper', 229, 196], ['Plaster Mason', 109, 144], ['Plaster Helper', 66, 88], ['Plumbers', 48, 92], ['Electrician', 98, 8], ['Painter', 85, 20], ['AC Technician', 32, 62], ['Carpenter', 22, 56], ['Scaffolder', 40, 51], ['Mason', 75, 69]]
@@ -151,7 +160,7 @@ function buildWidgets(scenario: Scenario) {
 }
 
 async function mockSupabase(page: Page, scenario: Scenario) {
-  const widgets = buildWidgets(scenario)
+  const widgets = buildWidgets(scenario).map(widget => ({ ...widget, structure_id: ['WGT-005', 'WGT-006', 'WGT-025', 'WGT-029'].includes(widget.widget_id) ? 'old-s56' : 's56' }))
   const structure = {
     structure_id: 's56', project_id: 'P56', report_id: 'r56', week_num: 56, data_date: '2026-10-11',
     dashboard_title: 'Radiant Marina Towers, Reem Island, Abu Dhabi, UAE', design_id: 'd', is_approved: true, processing_status: 'completed',
@@ -173,7 +182,15 @@ async function mockSupabase(page: Page, scenario: Scenario) {
     if (table === 'p6forms_photoupload') data = PHOTOS.slice(0, 3).map(p => ({ imageurl: `${SUPABASE}/storage/v1/object/public/photos/${p.name}`, description: p.caption }))
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
     if (table === 'dbp6_0008_dashboard_structures') data = [structure]
-    if (table === 'dbp6_0008_dashboard_widgets') data = widgets
+    if (table === 'dbp6_0008_dashboard_widgets') {
+      if (url.searchParams.has('structure_id')) {
+        data = widgets.filter(widget => url.searchParams.get('structure_id') === `eq.${widget.structure_id}`)
+      } else {
+        expect(url.searchParams.get('project_id')).toBe('eq.P56')
+        expect(url.searchParams.get('report_id')).toBe('eq.r56')
+        data = widgets
+      }
+    }
     if (table === 'dbp6_0008_dashboard_designs') data = [{ design_id: 'd', design_specification: {} }]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
   })
@@ -219,7 +236,8 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '')
   const pdfText = plain(pdf.text)
   for (const photo of PHOTOS.slice(0, scenario.photos)) expect(pdfText).toContain(plain(photo.caption))
-  expect(pdfText).toContain(plain('3,281 of 5,197 submitted'))
+  expect(pdfText).toContain(plain(`3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted`))
+  expect(pdfText).toContain(plain(scenario.name === 'week56' ? '2,257 activities' : '2,258 activities'))
   expect(pdfText).toContain(plain('Block Works (m²)'))
   expect(pdfText).not.toContain(plain('Plumbing (m)'))
   expect(pdfText).toContain(plain('Engineering Submissions Status by Transmittal Type'))
@@ -274,9 +292,11 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   expect(report.durationShare).toBeCloseTo(53.5, 0)
   expect(report.handoverCards).toEqual(['Total prerequisite approvals12 approvals', 'Approved0 approvals', 'Approved with conditions0 approvals', 'Outstanding12 approvals', 'Overdue3 approvals'])
   expect(report.tiles).toEqual({
-    'tile-engineering': 'OVERALL ENGINEERING 3,281 of 5,197 submitted 1,663 overdue not submitted Transmittal submissions to data date',
+    'tile-engineering': `OVERALL ENGINEERING 3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted${scenario.name === 'week56' ? ' 1,663 overdue not submitted' : ''} Transmittal submissions to data date`,
     'tile-quality': 'OVERALL QUALITY 8 open items 88 closed 7 open > 14 days',
     'tile-safety': 'OVERALL SAFETY 0 LTI / 0 fatal 1 reportable cases LTIFR 0 · TRCF 0.11',
-    'tile-critical': 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190',
+    'tile-critical': scenario.name === 'week56'
+      ? 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190'
+      : 'CRITICAL ACTIVITIES 2,258 activities',
   })
 }
