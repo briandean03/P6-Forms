@@ -1,5 +1,5 @@
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
-import { a3MockupWidgetIds, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
+import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -4957,7 +4957,9 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
   const safetyValue = (...patterns: RegExp[]) => fmtCount(findMetric(safetyMetrics, ...patterns)?.value)
   const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
   const manhours = findMetric(safetyMetrics, /without[ _-]?lti|safe/i, /man[ _-]?hours/i)
-  const criticalCount = findMetric(widgetMetrics(widgetContent(schedule)), /critical_activit/i, /critical activit/i)
+  const scheduleCritical = criticalActivityMetric(widgetContent(schedule))
+  const criticalSummary = byId('WGT-016')
+  const criticalCount = scheduleCritical ?? criticalActivityMetric(widgetContent(criticalSummary))
 
 
   const eot = findMetric(widgetMetrics(widgetContent(schedule)), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
@@ -4979,7 +4981,7 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
       value={safety ? `${safetyValue(/^lti$|lost[ _-]?time[ _-]?injur/i)} LTI / ${safetyValue(/fatal/i)} fatal` : 'Not reported'}
       line={safety && `${safetyValue(/reportable/i)} reportable cases`}
       note={ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : manhours ? `${fmtCount(manhours.value)} safe man-hours` : undefined} />
-    <A3Tile region="tile-critical" label={String(criticalCount?.label ?? 'Critical Activities')} color={A3_MOCK_COLORS.critical} widget={schedule}
+    <A3Tile region="tile-critical" label={String(criticalCount?.label ?? 'Critical Activities')} color={A3_MOCK_COLORS.critical} widget={scheduleCritical ? schedule : criticalSummary}
       value={criticalCount ? fmtCount(criticalCount.value) : 'Not reported'}
       line={criticalCount?.unit != null && String(criticalCount.unit)}
       note={criticalCount?.comparison_value != null

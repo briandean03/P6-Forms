@@ -72,6 +72,24 @@ export const numeric = (value: unknown): number | null => {
   return null
 }
 
+export function criticalActivityMetric(content: Record<string, unknown>): Metric | undefined {
+  const health = asObject(content.schedule_health)
+  const candidates: Metric[] = [
+    ...widgetMetrics(content),
+    ...asRecords(content.status_indicators),
+    ...asRecords(content.supporting_indicators),
+    { key: 'critical_activity_count', value: health.critical_activity_count ?? content.critical_activity_count },
+  ]
+  const metrics = candidates.flatMap(metric => {
+    const raw = metric.value ?? metric.display_value ?? metric.value_display
+    const value = numeric(typeof raw === 'string' && /^\d{1,3}(,\d{3})+$/.test(raw.trim()) ? raw.replace(/,/g, '') : raw)
+    return value != null && Number.isInteger(value) && value >= 0 ? [{ ...metric, value }] : []
+  })
+  return findMetric(metrics,
+    /^critical[ _-]+activit(?:y[ _-]+count|ies(?:[ _-]+count)?)$/i,
+    /^critical[ _-]+path[ _-]+activit(?:y[ _-]+count|ies)$/i)
+}
+
 // Group rows carry the aggregate for each transmittal type. Discipline and
 // detail rows repeat parts of those counts and must be excluded from totals.
 export function engineeringTransmittalTypes(content: Record<string, unknown>) {

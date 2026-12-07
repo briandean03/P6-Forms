@@ -66,9 +66,15 @@ function buildWidgets(scenario: Scenario) {
     { widget_id: 'WGT-003', widget_title: 'Executive Schedule Position', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'forecast_completion_date', label: 'Forecast Completion', value: '2027-12-31' },
       { key: 'current_project_delay', label: 'Current Delay', value: 0, unit: 'days' },
-      { key: 'critical_activities', label: 'Critical Activities', value: 2257, unit: 'activities', data_type: 'count', comparison_label: 'Critical activities in previous reporting week (W55)', comparison_value: 2190 },
+      { key: 'critical_activities', label: 'Critical Activities', value: scenario.name === 'week56' ? 2257 : null, unit: 'activities', data_type: 'count', comparison_label: 'Critical activities in previous reporting week (W55)', comparison_value: 2190 },
       { key: 'schedule_status', label: 'Schedule Status', value: 'On Schedule' },
     ] } } },
+    { widget_id: 'WGT-016', widget_title: 'Critical and Longest-Path Summary', widget_type: 'kpi_group', widget_ast: { content: {
+      metrics: [
+        { key: 'near_critical_activity_count', label: 'Near-Critical Activities', value: 1099 },
+        { key: 'critical_activity_count', label: 'Critical Activities', display_value: '2,258', unit: 'activities' },
+      ],
+    } } },
     ...(scenario.name === 'week56' ? [
       { widget_id: 'WGT-005', widget_title: 'Overall Engineering Status', widget_type: 'composite', widget_ast: { content: {
         context_metrics: [{ key: 'total_transmittals', value: 5197 }],
@@ -231,6 +237,7 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   const pdfText = plain(pdf.text)
   for (const photo of PHOTOS.slice(0, scenario.photos)) expect(pdfText).toContain(plain(photo.caption))
   expect(pdfText).toContain(plain(`3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted`))
+  expect(pdfText).toContain(plain(scenario.name === 'week56' ? '2,257 activities' : '2,258 activities'))
   expect(pdfText).toContain(plain('Block Works (m²)'))
   expect(pdfText).not.toContain(plain('Plumbing (m)'))
   expect(pdfText).toContain(plain('Engineering Submissions Status by Transmittal Type'))
@@ -288,6 +295,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     'tile-engineering': `OVERALL ENGINEERING 3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted${scenario.name === 'week56' ? ' 1,663 overdue not submitted' : ''} Transmittal submissions to data date`,
     'tile-quality': 'OVERALL QUALITY 8 open items 88 closed 7 open > 14 days',
     'tile-safety': 'OVERALL SAFETY 0 LTI / 0 fatal 1 reportable cases LTIFR 0 · TRCF 0.11',
-    'tile-critical': 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190',
+    'tile-critical': scenario.name === 'week56'
+      ? 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190'
+      : 'CRITICAL ACTIVITIES 2,258 activities',
   })
 }
