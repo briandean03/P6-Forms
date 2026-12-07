@@ -5071,7 +5071,6 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
   const start = time(axis.start) ?? Math.min(...dates)
   const end = time(axis.end) ?? Math.max(...dates, dataDateTime ?? -Infinity)
   const timeline = Number.isFinite(start) && Number.isFinite(end) && end > start && dates.length > 0
-  const showDataDate = timeline && dataDateTime != null
   const position = (value: number) => Math.max(0, Math.min(100, (value - start) / (end - start) * 100))
   const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' })
   const month = new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' })
@@ -5082,7 +5081,6 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
       <span className="a3m-legend">
         <i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned
         <i style={{ background: A3_MOCK_COLORS.actual }} />Actual
-        {showDataDate && <><i className="a3m-trade-date-key" />Data date</>}
       </span>
       <div className="a3m-trade-grid a3m-trade-head">
         {timeline && <div className="a3m-trades-axis"><span>{month.format(start)}</span><span>{month.format(end)}</span></div>}
@@ -5102,7 +5100,6 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
                 : Math.max(0, Math.min(100, percent ?? 0))
               return <div key={kind} className="a3m-trade-line" data-series={kind}>
                 <i>{width > 0 && <b style={{ left: `${timeline && from != null ? position(from) : 0}%`, width: `${width}%`, background: isPlanned ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}
-                  {showDataDate && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
                 </i>
               </div>
             })}

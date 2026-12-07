@@ -929,14 +929,12 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3m-trade-progress { grid-column: 3; }
 .a3m-trade-start { grid-column: 4; }
 .a3m-trade-finish { grid-column: 5; }
-.a3m-trades .a3m-legend .a3m-trade-date-key { width: 1px; height: 9px; background: #24252d; border-radius: 0; }
 .a3m-trade-row:nth-child(even) { background: #f8f7fb; }
 .a3m-trade-name { font-size: 9px; font-weight: 600; color: #2f2c41; line-height: 1.1; overflow-wrap: anywhere; }
 .a3m-trade-series { display: grid; grid-template-rows: repeat(2, 1fr); gap: 2px; }
 .a3m-trade-line { display: grid; height: 9px; align-items: center; }
 .a3m-trade-line i { position: relative; display: block; height: 6px; background: #ece9f4; border-radius: 999px; }
 .a3m-trade-line b { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
-.a3m-trade-dd { position: absolute; top: -1px; bottom: -1px; width: 1px; background: #24252d; }
 .a3m-trade-dates { font-size: 9px; line-height: 1.15; text-align: center; color: #39364b; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .a3m-trade-pct { font-size: 8.5px; line-height: 9px; text-align: right; color: #66569a; white-space: nowrap; }
 .a3m-trade-pct[data-series="actual"] { color: #3b7d5f; font-weight: 700; }
