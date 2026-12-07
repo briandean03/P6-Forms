@@ -66,17 +66,21 @@ function buildWidgets(scenario: Scenario) {
     { widget_id: 'WGT-003', widget_title: 'Executive Schedule Position', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'forecast_completion_date', label: 'Forecast Completion', value: '2027-12-31' },
       { key: 'current_project_delay', label: 'Current Delay', value: 0, unit: 'days' },
+      { key: 'critical_activities', label: 'Critical Activities', value: 2257, unit: 'activities', data_type: 'count', comparison_label: 'Critical activities in previous reporting week (W55)', comparison_value: 2190 },
       { key: 'schedule_status', label: 'Schedule Status', value: 'On Schedule' },
     ] } } },
-    { widget_id: 'WGT-005', widget_title: 'Overall Engineering Status', widget_type: 'composite', widget_ast: { content: { kpis: [
-      { key: 'total_transmittals', label: 'Total transmittals', value: 5197 },
-      { key: 'submitted_to_datadate', label: 'Submitted', value: 3281 },
-      { key: 'overdue_not_submitted', label: 'Overdue', value: 1663 },
-    ] } } },
-    { widget_id: 'WGT-006', widget_title: 'QA/QC Status', widget_type: 'composite', widget_ast: { content: { components: [
-      { component_type: 'donut_chart', content: { data: [{ status_code: 'OPEN', status_label: 'Open', count: 8 }, { status_code: 'CLOSED', status_label: 'Closed', count: 88 }] } },
-      { component_type: 'kpi_card', content: { key: 'open_over_14_days', label: 'Open > 14 days', value: 7 } },
-    ] } } },
+    { widget_id: 'WGT-005', widget_title: 'Overall Engineering Status', widget_type: 'status_summary', widget_ast: { content: {
+      headline_metrics: [
+        { key: 'planned_submissions_to_datadate', label: 'Planned Submissions to Data Date', value: 4944, unit: 'transmittals' },
+        { key: 'submitted_to_datadate', label: 'Submitted to Date', value: 3281, unit: 'transmittals' },
+        { key: 'overdue_not_submitted', label: 'Overdue Not Submitted', value: 1663, unit: 'transmittals' },
+      ],
+      supporting_metrics: [{ key: 'total_transmittals', label: 'Total Transmittals', value: 5197, unit: 'transmittals' }],
+    } } },
+    { widget_id: 'WGT-006', widget_title: 'QA/QC Status', widget_type: 'donut_chart', widget_ast: { content: {
+      data: [{ status_code: 'OPN', count: 8 }, { status_code: 'CLS', count: 88 }],
+      summary: { open_count: 8, closed_count: 88, open_over_14_days: 7 },
+    } } },
     { widget_id: 'WGT-031', widget_title: 'Current Manpower Summary', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { key: 'actual_manpower', label: 'Actual Manpower', value: 1204, unit: 'workers' },
       { key: 'planned_manpower', label: 'Planned Manpower', value: 1073, unit: 'workers' },
@@ -93,10 +97,11 @@ function buildWidgets(scenario: Scenario) {
       columns: [{ key: 'vo_no', label: 'VO' }, { key: 'approved_value', label: 'Approved value' }],
       rows: [{ vo_no: 'VO-01', approved_value: 0 }],
     } } },
-    { widget_id: 'WGT-046', widget_title: 'Safety Performance Indicators', widget_type: 'kpi_group', widget_ast: { content: { sections: [{ cards: [
-      { key: 'lti', label: 'Lost Time Injuries', value: 0 }, { key: 'fatalities', label: 'Fatalities', value: 0 },
-      { key: 'total_reportable_cases', label: 'Total Reportable Cases', value: 1 }, { key: 'total_manhours', label: 'Total Man-Hours', value: 2153400 },
-    ] }] } } },
+    { widget_id: 'WGT-046', widget_title: 'Safety Performance Trend', widget_type: 'line_chart', widget_ast: { content: { data: [], current_snapshot: { metrics: {
+      ltifr: { ytd: 0, inception: 0 }, trcf: { ytd: 0.09, inception: 0.11 }, fatalities: { ytd: 0, inception: 0 },
+      lost_time_injuries: { ytd: 0, inception: 0 }, manhours_without_lti: { ytd: 1131928, inception: 2153400 },
+      total_manhours_worked: { ytd: 1131928, inception: 2153400 }, total_reportable_cases: { ytd: 1, inception: 1 },
+    } } } } },
     { widget_id: 'WGT-051', widget_title: 'Authority Handover Readiness', widget_type: 'kpi_group', widget_ast: { content: { kpis: [
       { kpi_id: 'total_prerequisite_approvals', label: 'Total prerequisite approvals', value: 12, unit: 'approvals' },
       { kpi_id: 'approved', label: 'Approved', value: 0, unit: 'approvals' },
@@ -104,10 +109,6 @@ function buildWidgets(scenario: Scenario) {
       { kpi_id: 'outstanding', label: 'Outstanding', value: 12, unit: 'approvals' },
       { kpi_id: 'overdue', label: 'Overdue', value: 3, unit: 'approvals' },
     ] } } },
-    { widget_id: 'WGT-017', widget_title: 'Critical Activities', widget_type: 'data_table', widget_ast: { content: {
-      columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'activity_name', label: 'Activity' }, { key: 'total_float', label: 'Float' }],
-      rows: Array.from({ length: 9 }, (_, i) => ({ activity_id: `RM-CN-07F-AP-E1-${157 + i}`, activity_name: ['Core wall pour Level 15 including post-tensioning, stressing and back-propping to Level 13', 'Lift shaft formwork Level 14 with jump-form climbing and embed plate installation', 'Podium waterproofing', 'MEP risers Level 12 first-fix containment and sleeves coordination with structure', 'Façade brackets Level 10'][i % 5], total_float: 0 })),
-    } } },
     { widget_id: 'WGT-014', widget_title: 'Trade Schedule Comparison', widget_type: 'trade_schedule_gantt', widget_ast: { content: {
       time_axis: { start: '2025-05-15', end: '2027-12-31' },
       data: TRADES.map(([code, name, planned, actual, plannedStart, plannedFinish, actualStart]) => ({ trade_code: code, trade_name: name, trade_label: name, planned_start: plannedStart, planned_finish: plannedFinish, actual_start: actualStart, trade_cumulative_planned_percent_complete: planned, trade_cumulative_actual_percent_complete: actual })),
@@ -252,17 +253,13 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const kpiCharts = [...sheet.querySelectorAll('.a3m-kpi-card')].map(card => card.textContent ?? '')
     const trades = [...sheet.querySelectorAll('.a3m-trade-code')].map(code => code.textContent)
     const stars = [...sheet.querySelectorAll('.a3-ai-indicator')].map(star => star.closest('[data-report-region]')?.getAttribute('data-report-region'))
-    // The critical list must end inside its tile, and the duration bar must be drawn.
-    const tile = sheet.querySelector<HTMLElement>('[data-report-region="tile-critical"]')
-    const list = tile?.querySelector('.a3m-critical-fit')
-    if (tile && list && list.getBoundingClientRect().bottom > tile.getBoundingClientRect().bottom + 1) problems.push('critical list runs past its tile')
     const track = sheet.querySelector('.a3m-duration i')?.getBoundingClientRect()
     const fill = sheet.querySelector('.a3m-duration i b')?.getBoundingClientRect()
     const durationShare = track && fill ? Math.round(fill.width / track.width * 1000) / 10 : 0
+    const tileText = (id: string) => (sheet.querySelector<HTMLElement>(`[data-report-region="${id}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
+    const tiles = Object.fromEntries(['tile-engineering', 'tile-quality', 'tile-safety', 'tile-critical'].map(id => [id, tileText(id)]))
     const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
-    const criticalShown = tile?.querySelectorAll('.a3m-critical-list li').length ?? 0
-    const criticalNote = tile?.querySelector('.a3m-tile-note')?.textContent ?? ''
-    return { problems, captions, kpiCharts, trades, stars, durationShare, handoverCards, criticalShown, criticalNote }
+    return { problems, captions, kpiCharts, trades, stars, durationShare, handoverCards, tiles }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -276,6 +273,10 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   expect(report.stars).toEqual(['risks'])
   expect(report.durationShare).toBeCloseTo(53.5, 0)
   expect(report.handoverCards).toEqual(['Total prerequisite approvals12 approvals', 'Approved0 approvals', 'Approved with conditions0 approvals', 'Outstanding12 approvals', 'Overdue3 approvals'])
-  expect(report.criticalShown).toBeGreaterThan(0)
-  expect(report.criticalNote).toBe(`+${9 - report.criticalShown} more in dashboard`)
+  expect(report.tiles).toEqual({
+    'tile-engineering': 'OVERALL ENGINEERING 3,281 of 5,197 submitted 1,663 overdue not submitted Transmittal submissions to data date',
+    'tile-quality': 'OVERALL QUALITY 8 open items 88 closed 7 open > 14 days',
+    'tile-safety': 'OVERALL SAFETY 0 LTI / 0 fatal 1 reportable cases LTIFR 0 · TRCF 0.11',
+    'tile-critical': 'CRITICAL ACTIVITIES 2,257 activities Critical activities in previous reporting week (W55): 2,190',
+  })
 }

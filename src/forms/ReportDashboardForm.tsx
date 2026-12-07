@@ -1,7 +1,7 @@
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { a3MockupWidgetIds, findMetric, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
@@ -4935,10 +4935,10 @@ function A3OverallProgress({ progress, schedule, project, dataDate }: {
 
 function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | undefined }) {
   const engineering = byId('WGT-005'), quality = byId('WGT-006'), manpower = byId('WGT-031'), payments = byId('WGT-042')
-  const critical = byId('WGT-017'), safety = byId('WGT-046'), handover = byId('WGT-051'), schedule = byId('WGT-003')
+  const safety = byId('WGT-046'), handover = byId('WGT-051'), schedule = byId('WGT-003')
 
   const eng = widgetMetrics(widgetContent(engineering))
-  const submitted = findMetric(eng, /submitted_to_data_?date/, /^submitted/i)
+  const submitted = findMetric(eng, /submitted_to_(data_?)?date/, /^submitted/i)
   const total = findMetric(eng, /total_transmittals/)
   const overdue = findMetric(eng, /overdue_not_submitted/, /overdue/i)
 
@@ -4946,11 +4946,11 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
   const qualityMetrics = widgetMetrics(qualityContent)
   const statusRows = [...contentRows(qualityContent, 'data'), ...qualityMetrics.flatMap(m => contentRows(m, 'data'))]
   const statusCount = (pattern: RegExp) => {
-    const row = statusRows.find(r => pattern.test(String(r.status_label ?? r.status ?? r.status_code ?? r.label ?? '')))
+    const row = statusRows.find(r => [r.status_label, r.status, r.status_code, r.label].some(value => value != null && pattern.test(String(value))))
     return row ? numeric(row.count ?? row.value) : numeric(findMetric(qualityMetrics, pattern)?.value)
   }
-  const openItems = statusCount(/^open/i), closedItems = statusCount(/clos/i)
-  const agedOpen = findMetric(qualityMetrics, /14|aged|overdue/i)
+  const openItems = statusCount(/^(open|opn)/i), closedItems = statusCount(/^(clos|cls)/i)
+  const agedOpen = findMetric(qualityMetrics, /^open_over_14_days$/, /14|aged|overdue/i)
 
   const manpowerMetrics = widgetMetrics(widgetContent(manpower))
   const actualManpower = findMetric(manpowerMetrics, /^actual[ _-]?manpower$/i, /actual manpower/i)
@@ -4966,7 +4966,8 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
   const safetyMetrics = widgetMetrics(widgetContent(safety))
   const safetyValue = (...patterns: RegExp[]) => fmtCount(findMetric(safetyMetrics, ...patterns)?.value)
   const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
-  const manhours = findMetric(safetyMetrics, /man[ _-]?hours/i)
+  const manhours = findMetric(safetyMetrics, /without[ _-]?lti|safe/i, /man[ _-]?hours/i)
+  const criticalCount = findMetric(widgetMetrics(widgetContent(schedule)), /critical_activit/i, /critical activit/i)
 
 
   const eot = findMetric(widgetMetrics(widgetContent(schedule)), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
@@ -4985,47 +4986,25 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
       value={paymentTotal != null ? fmtMoney(paymentTotal) : 'Not reported'}
       line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note="IPC amounts paid / certified" />
     <A3Tile region="tile-safety" label="Overall Safety" color={A3_MOCK_COLORS.safety} widget={safety}
-      value={safety ? `${safetyValue(/(^|_)lti(_|$)|lost[ _-]?time/i)} LTI / ${safetyValue(/fatal/i)} fatal` : 'Not reported'}
+      value={safety ? `${safetyValue(/^lti$|lost[ _-]?time[ _-]?injur/i)} LTI / ${safetyValue(/fatal/i)} fatal` : 'Not reported'}
       line={safety && `${safetyValue(/reportable/i)} reportable cases`}
       note={ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : manhours ? `${fmtCount(manhours.value)} safe man-hours` : undefined} />
-    <A3CriticalTile widget={critical} />
-    <A3HandoverTile widget={handover} wide={!eot} />
+    <A3Tile region="tile-critical" label={String(criticalCount?.label ?? 'Critical Activities')} color={A3_MOCK_COLORS.critical} widget={schedule}
+      value={criticalCount ? fmtCount(criticalCount.value) : 'Not reported'}
+      line={criticalCount?.unit != null && String(criticalCount.unit)}
+      note={criticalCount?.comparison_value != null
+        ? `${String(criticalCount.comparison_label ?? 'Previous')}: ${fmtCount(criticalCount.comparison_value)}`
+        : criticalCount?.supporting_text != null && String(criticalCount.supporting_text)} />
+    <A3HandoverTile widget={handover} span={eot ? 'wide' : 'full'} />
     {eot && <A3Tile region="tile-eot" label={String(eot.label ?? 'EOT')} color={A3_MOCK_COLORS.neutral} value={metricText(eot, 0)} />}
   </div>
 }
 
-// Lists as many activities as the tile can hold at its printed size and
-// summarises the rest, so long activity names never run past the tile.
-const A3_CRITICAL_LIST_LIMIT = 12
-function A3CriticalTile({ widget }: { widget?: DashboardWidget }) {
-  const rows = contentRows(widgetContent(widget), 'rows', 'activities', 'items', 'data')
-  const ref = useRef<HTMLDivElement>(null)
-  const [count, setCount] = useState(Math.min(rows.length, A3_CRITICAL_LIST_LIMIT))
-  useLayoutEffect(() => { setCount(Math.min(rows.length, A3_CRITICAL_LIST_LIMIT)) }, [rows])
-  useLayoutEffect(() => {
-    const tile = ref.current?.closest<HTMLElement>('[data-report-region]')
-    if (tile && count > 0 && tile.scrollHeight > tile.clientHeight + 1) setCount(count - 1)
-  })
-  const shown = rows.slice(0, count)
-  return <A3Tile region="tile-critical" className="a3m-tile-critical" label={widget?.widget_title ?? 'Critical Activities'} color={A3_MOCK_COLORS.critical} widget={widget}
-    value={widget ? `${fmtCount(rows.length)} ${rows.length === 1 ? 'activity' : 'activities'}` : 'Not reported'}>
-    <div ref={ref} className="a3m-critical-fit">
-      {shown.length > 0 && <ol className="a3m-critical-list">
-        {shown.map((row, index) => <li key={index}>
-          <span>{String(row.activity_name ?? row.name ?? row.description ?? '')}</span>
-          {row.activity_id != null && <small>{String(row.activity_id)}</small>}
-        </li>)}
-      </ol>}
-      {rows.length > shown.length && <span className="a3m-tile-note">+{fmtCount(rows.length - shown.length)} more in dashboard</span>}
-    </div>
-  </A3Tile>
-}
-
 // One KPI card per KPI the widget supplies, with its own label, value and unit.
-function A3HandoverTile({ widget, wide }: { widget?: DashboardWidget; wide: boolean }) {
+function A3HandoverTile({ widget, span }: { widget?: DashboardWidget; span: 'wide' | 'full' }) {
   const content = widgetContent(widget)
   const kpis = contentRows(content, 'kpis', 'items', 'cards', 'metrics')
-  return <A3Tile region="tile-handover" className={`a3m-tile-kpis${wide ? ' a3m-tile-wide' : ''}`} label={widget?.widget_title ?? 'Authority Handover'}
+  return <A3Tile region="tile-handover" className={`a3m-tile-kpis a3m-tile-${span}`} label={widget?.widget_title ?? 'Authority Handover'}
     color={A3_MOCK_COLORS.planned} widget={widget} value={kpis.length ? undefined : 'Not reported'}>
     {kpis.length > 0 && <div className="a3m-kpi-cards">
       {kpis.map((kpi, index) => {
