@@ -1,3 +1,4 @@
+import { formatReportValue } from '@/lib/reportPrecision';
 import { WidgetAst } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
 import { formatCellValue, StatusBadge, WidgetCard } from "@/boltDashboard/components/widgetPrimitives";
@@ -6,7 +7,7 @@ import { formatCellValue, StatusBadge, WidgetCard } from "@/boltDashboard/compon
 type Rec = Record<string, any>;
 
 function valueText(kpi: Rec): string {
-  if (kpi.display_value != null) return String(kpi.display_value);
+  if (kpi.display_value != null) return formatReportValue(kpi.display_value);
   if (kpi.data_type === "date") return String(kpi.value ?? "—");
   return formatCellValue(kpi.value, kpi.data_type);
 }
@@ -24,7 +25,7 @@ function cardFill(theme: ThemeTokens, key: string, status?: string, semantic?: s
 function DetailLine({ children, theme }: { children: React.ReactNode; theme: ThemeTokens }) {
   return (
     <p className="break-words text-[12px] leading-5" style={{ color: theme.colors.text_secondary, overflowWrap: "anywhere" }}>
-      {children}
+      {typeof children === "string" ? formatReportValue(children) : children}
     </p>
   );
 }
@@ -56,7 +57,7 @@ function ProgressKpiCard({ theme, kpi, compact = false }: { theme: ThemeTokens; 
       <div className="mt-auto flex flex-col gap-1.5 border-t pt-3" style={{ borderColor: theme.colors.subtle_border ?? "#D9D6E8" }}>
         {previous && (
           <DetailLine theme={theme}>
-            {String(kpi.comparison_label ?? "Previous reporting week")}: <strong>{previous}</strong>
+            {String(kpi.comparison_label ?? "Previous reporting week")}: <strong>{formatReportValue(previous)}</strong>
           </DetailLine>
         )}
         {variance && (
@@ -79,7 +80,7 @@ function ScheduleKpiCard({ theme, kpi }: { theme: ThemeTokens; kpi: Rec }) {
   const dateComparison = kpi.data_type === "date" && kpi.comparison_value ? `${String(kpi.comparison_label ?? "Planned completion")}: ${String(kpi.comparison_value)}` : null;
   const variance = typeof kpi.variance === "number" && kpi.variance_unit ? `${Math.round(kpi.variance)} ${String(kpi.variance_unit)}` : null;
   const status = kpi.status === "behind" || kpi.status === "critical" ? "delayed" : kpi.status;
-  const rawSupport = kpi.supporting_text ? String(kpi.supporting_text) : "";
+  const rawSupport = kpi.supporting_text ? formatReportValue(kpi.supporting_text) : "";
   // The data feed labels the forecast method as "Completion forecast basis:
   // MAX_EARLY_FINISH(...)". That is internal jargon — show a plain-language
   // note instead of the raw basis string.
@@ -212,11 +213,11 @@ function SubmissionsKpiCard({ theme, kpi, emphasized = false }: { theme: ThemeTo
       <div className="mt-auto flex flex-col gap-1.5 border-t pt-3" style={{ borderColor: theme.colors.subtle_border ?? "#D9D6E8" }}>
         {previous && (
           <DetailLine theme={theme}>
-            {String(kpi.comparison_label ?? "Previous reporting week")}: <strong>{previous}</strong>
+            {String(kpi.comparison_label ?? "Previous reporting week")}: <strong>{formatReportValue(previous)}</strong>
           </DetailLine>
         )}
         {variance && <DetailLine theme={theme}><strong>{variance}</strong></DetailLine>}
-        {kpi.supporting_text && <DetailLine theme={theme}>{String(kpi.supporting_text)}</DetailLine>}
+        {kpi.supporting_text && <DetailLine theme={theme}>{formatReportValue(kpi.supporting_text)}</DetailLine>}
         {kpi.status && (
           <StatusBadge theme={theme} status={String(kpi.status)} label={kpi.status_label ? String(kpi.status_label) : undefined} />
         )}

@@ -97,7 +97,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-021', widget_type: 'exception_table', widget_title: 'Key risks', content: {
           columns: [{ key: 'activity_name' }, { key: 'exception_type' }, { key: 'exception_severity' }],
-          rows: [{ activity_id: 'A1', activity_name: 'Cladding procurement', exception_type: 'Late delivery', exception_severity: 'high' }],
+          rows: [{ activity_id: 'A1', activity_name: 'Cladding procurement', description: 'Deviation 12.2045%', exception_type: 'Late delivery', exception_severity: 'high' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-032', widget_type: 'grouped_bar_chart', widget_title: 'Manpower comparison', content: {
           data: [{ resource_name: 'Steel fixers', planned_manpower: 25, actual_manpower: 20 }],
@@ -170,13 +170,15 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.getByText('Widgets without a matching section:', { exact: false })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Weekly narrative' })).toContainText(`Concrete pour week 56`)
     await expect(page.getByRole('region', { name: 'Key risks' })).toContainText('Cladding procurement')
-    await expect(page.getByRole('img', { name: 'Steel fixers: planned 25.000, actual 20.000' })).toBeVisible()
-    const comparison = page.getByRole('region', { name: 'Planned vs Actual Manpower by Resource - Current Week', exact: true })
+    await expect(page.getByRole('img', { name: 'Steel fixers: planned 25.00, actual 20.00' })).toBeVisible()
     const manpowerTrend = page.getByRole('region', { name: 'Manpower Trend', exact: true })
     await expect(manpowerTrend.locator('svg[viewBox]').first()).toBeVisible()
-    const comparisonBox = (await comparison.boundingBox())!
-    const trendBox = (await manpowerTrend.boundingBox())!
-    expect(trendBox.y).toBeGreaterThanOrEqual(comparisonBox.y + comparisonBox.height)
+    const { comparisonBox, trendBox } = await manpowerTrend.evaluate(trend => {
+      const comparison = trend.closest('.bolt-widget-grid')!
+        .querySelector('[aria-label="Planned vs Actual Manpower by Resource - Current Week"]')!
+      return { comparisonBox: comparison.getBoundingClientRect().toJSON(), trendBox: trend.getBoundingClientRect().toJSON() }
+    })
+    expect(trendBox.top).toBeGreaterThanOrEqual(comparisonBox.bottom)
     expect(Math.abs(trendBox.width - comparisonBox.width)).toBeLessThan(2)
     expect(trendBox.height).toBeLessThan(300)
     for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) await expect(page.getByRole('region', { name: `Hidden ${id}` })).toHaveCount(0)

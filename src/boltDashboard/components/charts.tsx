@@ -793,7 +793,7 @@ export function ResourceComparisonBarChart({
               className="flex w-full min-w-0 overflow-hidden rounded-md"
               style={{ height, background: theme.colors.empty_data_bg ?? "#F4F3F8" }}
               role="img"
-              aria-label={`${row.label}: planned ${row.planned.toFixed(3)}, actual ${row.actual.toFixed(3)}`}
+              aria-label={`${row.label}: planned ${row.planned.toFixed(2)}, actual ${row.actual.toFixed(2)}`}
             >
               <div
                 className="bolt-resource-bar h-full shrink-0 transition-[width] duration-700 ease-out"
@@ -897,7 +897,7 @@ export function DonutChart({
         {centerMetric && (
           <>
             <text x="80" y="76" textAnchor="middle" fontSize="18" fontWeight="700" fill={theme.colors.text_primary}>
-              {typeof centerMetric.value === "number" ? centerMetric.value.toLocaleString() : centerMetric.value}
+              {typeof centerMetric.value === "number" ? centerMetric.value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : centerMetric.value}
             </text>
             <text x="80" y="94" textAnchor="middle" fontSize="9" fill={theme.colors.muted_text}>
               {centerMetric.label}
@@ -911,7 +911,7 @@ export function DonutChart({
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: a.color }} />
             <span className="truncate">{a.label}</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
-              {a.value.toLocaleString()}
+              {a.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
             <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(0)}%</span>
           </span>
@@ -1030,7 +1030,7 @@ export function TransmittalDonutChart({
         {centerMetric && (
           <>
             <text x="80" y="76" textAnchor="middle" fontSize="18" fontWeight="700" fill={theme.colors.muted_text}>
-              {typeof centerMetric.value === "number" ? centerMetric.value.toLocaleString() : centerMetric.value}
+              {typeof centerMetric.value === "number" ? centerMetric.value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : centerMetric.value}
             </text>
             <text x="80" y="94" textAnchor="middle" fontSize="9" fill={theme.colors.muted_text}>
               {centerMetric.label}
@@ -1044,7 +1044,7 @@ export function TransmittalDonutChart({
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: a.color }} />
             <span className="truncate">{a.label}</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
-              {a.value.toLocaleString()}
+              {a.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
             <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(0)}%</span>
           </span>
@@ -1054,7 +1054,7 @@ export function TransmittalDonutChart({
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: innerRing, opacity: 0.35 }} />
             <span className="truncate">Planned (to date)</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
-              {plannedCount.toLocaleString()}
+              {plannedCount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
             <span className="tabular-nums text-[11px]">{((plannedFrac ?? 0) * 100).toFixed(0)}%</span>
           </span>
@@ -1067,7 +1067,7 @@ export function TransmittalDonutChart({
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: baseRing }} />
               <span className="truncate">Not submitted</span>
               <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
-                {notSubmitted.toLocaleString()}
+                {notSubmitted.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </span>
             </span>
           );

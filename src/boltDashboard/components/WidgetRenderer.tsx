@@ -1,3 +1,4 @@
+import { formatReportValue } from '@/lib/reportPrecision';
 import { preferredWidgetSpan, widgetSpanClass } from '../utils/widgetLayout';
 import { repeatsAcrossFloors } from '../utils/repeatingFloors';
 import { MajorExceptionsPanel } from "./MajorExceptionsPanel";
@@ -125,7 +126,7 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
               className={`font-semibold tabular-nums break-words ${isWgt051 ? "text-[24px] leading-7" : "text-[28px] leading-8"}`}
               style={{ color: theme.colors.text_primary, letterSpacing: "-0.02em", overflowWrap: "anywhere" }}
             >
-              {String(k.display_value ?? display?.value ?? formatCellValue(k.value, k.data_type))}
+              {formatReportValue(k.display_value ?? display?.value ?? formatCellValue(k.value, k.data_type))}
               {k.unit && !k.display_value && !display?.value && k.unit !== "%" ? (
                 <span className="inline-block whitespace-nowrap text-[12px] font-semibold ml-0.5" style={{ color: theme.colors.muted_text }}>
                   {k.unit}
@@ -147,7 +148,7 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
                           : theme.colors.text_secondary,
                 }}
               >
-                {String(display.variance)}
+                {formatReportValue(display.variance)}
               </span>
             ) : (
               typeof variance === "number" && (
@@ -173,18 +174,18 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
             {/* Supporting text / comparison supplied by the AST — wrapped, readable blocks */}
             {k.supporting_text && (
               <span className="text-[11px] leading-4 break-words" style={{ color: theme.colors.muted_text, overflowWrap: "anywhere" }}>
-                {String(k.supporting_text)}
+                {formatReportValue(k.supporting_text)}
               </span>
             )}
             {typeof k.comparison_value === "number" && !display?.comparison_value && (
               <span className="text-[11px] font-medium tabular-nums leading-4 break-words" style={{ color: theme.colors.text_secondary }}>
                 {String(k.comparison_label ?? "Previous")}{" "}
-                {String(k.comparison_display_value ?? formatCellValue(k.comparison_value, k.data_type))}
+                {formatReportValue(k.comparison_display_value ?? formatCellValue(k.comparison_value, k.data_type))}
               </span>
             )}
             {display?.comparison_value && (
               <span className="text-[11px] font-medium tabular-nums leading-4 break-words" style={{ color: theme.colors.text_secondary }}>
-                {String(k.comparison_label ?? "Previous")} {String(display.comparison_value)}
+                {String(k.comparison_label ?? "Previous")} {formatReportValue(display.comparison_value)}
               </span>
             )}
             {k.status && (
@@ -253,7 +254,7 @@ function Observations({ theme, notes }: { theme: ThemeTokens; notes: string[] })
           <span className="shrink-0" style={{ color: theme.colors.planned }}>
             •
           </span>
-          <span className="min-w-0">{n}</span>
+          <span className="min-w-0">{formatReportValue(n)}</span>
         </li>
       ))}
     </ul>
@@ -405,16 +406,16 @@ export function WidgetRenderer({
                     {r.label}
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: theme.colors.text_primary }}>
-                    {r.total.toLocaleString()}
+                    {r.total.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: theme.colors.success ?? "#359D78" }}>
-                    {r.submitted.toLocaleString()}
+                    {r.submitted.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
                   <td
                     className="px-3 py-2.5 text-right tabular-nums font-semibold"
                     style={{ color: r.balance > 0 ? theme.colors.warning ?? "#D99A39" : theme.colors.text_secondary }}
                   >
-                    {r.balance.toLocaleString()}
+                    {r.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
                 </tr>
               ))}
@@ -423,13 +424,13 @@ export function WidgetRenderer({
                   Total
                 </td>
                 <td className="px-3 py-2.5 text-right text-[12px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
-                  {tableRows.reduce((a, r) => a + r.total, 0).toLocaleString()}
+                  {tableRows.reduce((a, r) => a + r.total, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </td>
                 <td className="px-3 py-2.5 text-right text-[12px] font-semibold tabular-nums" style={{ color: theme.colors.success ?? "#359D78" }}>
-                  {tableRows.reduce((a, r) => a + r.submitted, 0).toLocaleString()}
+                  {tableRows.reduce((a, r) => a + r.submitted, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </td>
                 <td className="px-3 py-2.5 text-right text-[12px] font-semibold tabular-nums" style={{ color: theme.colors.warning ?? "#D99A39" }}>
-                  {tableRows.reduce((a, r) => a + r.balance, 0).toLocaleString()}
+                  {tableRows.reduce((a, r) => a + r.balance, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </td>
               </tr>
             </tbody>
@@ -444,7 +445,7 @@ export function WidgetRenderer({
             {(c.notes as string[]).map((n, i) => (
               <li key={i} className="text-[12px] leading-5 flex gap-2" style={{ color: theme.colors.text_secondary }}>
                 <span className="shrink-0" style={{ color: theme.colors.planned }}>•</span>
-                <span>{n}</span>
+                <span>{formatReportValue(n)}</span>
               </li>
             ))}
           </ul>
@@ -540,7 +541,7 @@ export function WidgetRenderer({
                 {label}
               </span>
               <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
-                {typeof submissionAnnotation[key] === "number" ? (submissionAnnotation[key] as number).toLocaleString() : "—"}
+                {typeof submissionAnnotation[key] === "number" ? (submissionAnnotation[key] as number).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}
               </span>
             </div>
           ))}
@@ -762,7 +763,7 @@ export function WidgetRenderer({
                   className="text-[26px] leading-8 font-semibold tabular-nums break-words"
                   style={{ color: theme.colors.text_primary, letterSpacing: "-0.02em", overflowWrap: "anywhere" }}
                 >
-                  {String(k.display_value ?? formatCellValue(k.value, k.data_type))}
+                  {formatReportValue(k.display_value ?? formatCellValue(k.value, k.data_type))}
                 </span>
                 {k.status && (
                   <span>
@@ -818,10 +819,10 @@ export function WidgetRenderer({
 
         const bars: { label: string; value: number; display: string; color: string }[] = [];
         if (typeof planned?.value === "number") {
-          bars.push({ label: "Cumulative Planned", value: planned.value as number, display: String(planned.display_value ?? `${planned.value}%`), color: plannedColor });
+          bars.push({ label: "Cumulative Planned", value: planned.value as number, display: formatReportValue(planned.display_value ?? `${planned.value}%`), color: plannedColor });
         }
         if (typeof actual?.value === "number") {
-          bars.push({ label: "Cumulative Actual", value: actual.value as number, display: String(actual.display_value ?? `${actual.value}%`), color: actualColor });
+          bars.push({ label: "Cumulative Actual", value: actual.value as number, display: formatReportValue(actual.display_value ?? `${actual.value}%`), color: actualColor });
         }
 
         body = (
@@ -845,7 +846,7 @@ export function WidgetRenderer({
                       />
                     </div>
                     <span className="w-16 shrink-0 text-right text-[12px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
-                      {bar.display}
+                      {formatReportValue(bar.display)}
                     </span>
                   </div>
                 ))}
@@ -861,7 +862,7 @@ export function WidgetRenderer({
                         className="inline-block h-2 w-2 shrink-0"
                         style={{ background: s.semantic_color === "primary" ? theme.colors.planned ?? "#5741DF" : theme.colors.empty_data_bg ?? "#D9D6E8", borderRadius: 2 }}
                       />
-                      {String(s.label ?? s.key)}: {Number(s.days ?? 0).toLocaleString()} days ({Number(s.percent ?? 0).toFixed(1)}%)
+                      {String(s.label ?? s.key)}: {Number(s.days ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} days ({Number(s.percent ?? 0).toFixed(1)}%)
                     </span>
                   ))}
                 </div>
@@ -932,7 +933,7 @@ export function WidgetRenderer({
                     {notSubmitted && typeof notSubmitted.count === "number" && (
                       <p className="mt-3 text-[12px] font-medium flex items-center gap-1.5" style={{ color: theme.colors.warning ?? "#D99A39" }}>
                         <AlertTriangle size={13} className="shrink-0" />
-                        {String(notSubmitted.label ?? "Not submitted")}: {(notSubmitted.count as number).toLocaleString()}
+                        {String(notSubmitted.label ?? "Not submitted")}: {(notSubmitted.count as number).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                         {typeof notSubmitted.unit === "string" ? ` ${notSubmitted.unit}` : ""}
                       </p>
                     )}
@@ -1188,7 +1189,7 @@ export function WidgetRenderer({
           </div>
         );
         const fmtNum = (v: unknown) =>
-          typeof v === "number" ? v.toLocaleString() : String(v ?? "—");
+          typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : formatReportValue(v ?? "—");
         if (widget.widget_id === "WGT-046" && Array.isArray(c.sections)) {
           body = (
             <div className="flex flex-col gap-4">
@@ -1203,10 +1204,10 @@ export function WidgetRenderer({
                     {(Array.isArray(section.cards) ? (section.cards as Rec[]) : []).map((card, ci) =>
                       statTile(
                         String(card.label ?? ""),
-                        String(card.value_display ?? fmtNum(card.value)),
+                        formatReportValue(card.value_display ?? fmtNum(card.value)),
                         String(card.unit ?? ""),
                         Array.isArray(card.supporting_metrics) && card.supporting_metrics.length
-                          ? `ITD ${String(card.supporting_metrics[0].value_display ?? fmtNum(card.supporting_metrics[0].value))}`
+                          ? `ITD ${formatReportValue(card.supporting_metrics[0].value_display ?? fmtNum(card.supporting_metrics[0].value))}`
                           : null,
                         ci,
                       ),
@@ -1269,7 +1270,7 @@ export function WidgetRenderer({
                       display_value: card.value_display ?? card.display_value,
                       supporting_text: Array.isArray(card.supporting_metrics)
                         ? card.supporting_metrics
-                            .map((m: Rec) => `${String(m.label ?? "")}: ${String(m.value_display ?? m.value ?? "—")}`)
+                            .map((m: Rec) => `${String(m.label ?? "")}: ${formatReportValue(m.value_display ?? m.value ?? "—")}`)
                             .join(" · ")
                         : card.status_label,
                       status: undefined,

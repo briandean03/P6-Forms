@@ -144,7 +144,7 @@ function buildWidgets(scenario: Scenario) {
     { widget_id: 'WGT-021', widget_title: 'Key Risks & Areas of Concern', widget_type: 'exception_table', widget_ast: { metadata: { ai_generated: true }, content: {
       columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'description', label: 'Description' }],
       rows: [
-        ['Wet Area Waterproofing – surface preparation and application of primer coat', 'Not started – Wet Areas; total float 62 days. Material approval outstanding with consultant.'],
+        ['Wet Area Waterproofing – surface preparation and application of primer coat', 'Manpower 1,073.0412, deviation 12.2045%, planned manhours 51,505.9762.'],
         ['Fix Flush Tanks', 'Not started – Mechanical Works, 2nd Fix; total float 72 days.'],
         ['Installation of GRP Lining', 'Not started – Condensation Water Tank; total float 287.99 days.'],
         ['Installation of Access Hatch', 'Not started – Condensation Water Tank; total float 310.99 days.'],
@@ -260,6 +260,10 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   expect(pdfText).toContain(plain(`3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted`))
   expect(pdfText).toContain(plain(scenario.name === 'week56' ? '2,257 activities' : '2,258 activities'))
   expect(pdfText).toContain(plain('Block Works (m²)'))
+  expect(pdf.text).toContain('1,073.04')
+  expect(pdf.text).toContain('12.20%')
+  expect(pdf.text).toContain('51,505.98')
+  expect(pdf.text).not.toContain('12.2045%')
   expect(pdfText).not.toContain(plain('Plumbing (m)'))
   expect(pdfText).toContain(plain('Engineering Submissions Status by Transmittal Type'))
   if (scenario.risks > 5) expect(pdfText).toContain(plain(`4 of ${scenario.risks} items`))
@@ -358,14 +362,14 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   for (const chart of report.kpiCharts) {
     expect(chart).toContain('Block Works')
     expect(chart).not.toContain('Plumbing (m)')
-    expect(chart).toContain('Showing 4 of 11 KPIs')
+    expect(chart).toContain('Showing 8 of 11 KPIs')
   }
   expect(report.trades).toEqual(scenario.name === 'week56'
     ? ['Structural Works', 'Masonry Block Works', 'Plaster & Screed', 'Plumbing', 'False Ceiling', 'Wooden Doors & Joinery', 'HVAC']
     : ['Structural Works', ...TRADES.slice(1).map(([code, name]) => code === 'WD' ? 'Wooden Doors & Joinery' : code === 'MS' ? 'Masonry Block Works' : name)])
-  expect(report.kpiCategories[0]).toHaveLength(4)
+  expect(report.kpiCategories[0]).toHaveLength(8)
   expect(report.kpiCategories[1]).toEqual(report.kpiCategories[0])
-  expect(report.kpiBars.every(count => count > 0 && count <= 8)).toBe(true)
+  expect(report.kpiBars.every(count => count > 0 && count <= 16)).toBe(true)
   expect(report.firstTrade).toContain('Plan start 1 Jun 2558%Plan finish 30 Nov 2659%')
   expect(report.firstTrade).not.toContain('10 Jun 25')
   expect(report.tradeId).toBe('WGT-014')

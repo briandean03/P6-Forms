@@ -1,3 +1,4 @@
+import { formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import type { Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
@@ -283,18 +284,17 @@ type SortDir = 'asc' | 'desc' | null
 // Serialize cell values safely — avoids [object Object] for nested objects/arrays
 function renderCellValue(val: unknown): string {
   if (val == null) return '—'
-  if (typeof val === 'string') return val
-  if (typeof val === 'number' || typeof val === 'boolean') return String(val)
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') return formatReportValue(val)
   if (Array.isArray(val)) return val.map(v => renderCellValue(v)).join(', ')
   if (typeof val === 'object') {
     // Try to extract a human-readable label from common status-object shapes
     const obj = val as Record<string, unknown>
-    if (obj.label != null)  return String(obj.label)
-    if (obj.value != null)  return String(obj.value)
-    if (obj.status != null) return String(obj.status)
-    if (obj.name != null)   return String(obj.name)
+    if (obj.label != null)  return formatReportValue(obj.label)
+    if (obj.value != null)  return formatReportValue(obj.value)
+    if (obj.status != null) return formatReportValue(obj.status)
+    if (obj.name != null)   return formatReportValue(obj.name)
     // Fall back to compact JSON
-    try { return JSON.stringify(val) } catch { return String(val) }
+    try { return formatReportText(JSON.stringify(val)) } catch { return String(val) }
   }
   return String(val)
 }
@@ -808,7 +808,7 @@ function AlertPanelWidget({ ast }: { ast: Record<string, unknown> }) {
                 {alert.metrics.map((m, j) => (
                   <span key={j} className="text-[10px] text-gray-600">
                     <span className="font-medium">{m.label}:</span>{' '}
-                    {m.value != null ? String(m.value) : '—'}
+                    {m.value != null ? formatReportValue(m.value) : '—'}
                     {m.unit ? ` ${m.unit}` : ''}
                   </span>
                 ))}
@@ -2721,14 +2721,14 @@ function NarrativeSummaryWidget({ ast }: { ast: Record<string, unknown> }) {
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded capitalize flex-shrink-0 ${badgeCls}`}>{sev}</span>
               </div>
               {item.narrative && (
-                <p className="text-[11px] text-gray-600 leading-relaxed">{item.narrative}</p>
+                <p className="text-[11px] text-gray-600 leading-relaxed">{formatReportValue(item.narrative)}</p>
               )}
               {item.evidence && item.evidence.length > 0 && (
                 <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
                   {item.evidence.map((ev, j) => (
                     <span key={j} className="text-[10px] text-gray-600">
                       <span className="font-medium">{ev.label}:</span>{' '}
-                      {ev.value != null ? String(ev.value) : '—'}
+                      {ev.value != null ? formatReportValue(ev.value) : '—'}
                       {ev.unit ? ` ${ev.unit}` : ''}
                     </span>
                   ))}
@@ -2737,7 +2737,7 @@ function NarrativeSummaryWidget({ ast }: { ast: Record<string, unknown> }) {
               {item.required_action && (
                 <div className={`mt-1 rounded border-l-2 pl-2 py-1 ${actionCls}`}>
                   <span className="text-[10px] font-semibold uppercase tracking-wide">Required action: </span>
-                  <span className="text-[10px]">{item.required_action}</span>
+                  <span className="text-[10px]">{formatReportValue(item.required_action)}</span>
                 </div>
               )}
             </div>
@@ -3111,7 +3111,7 @@ function ExecutiveOverviewPage({
             {metaItems.map((f, i) => (
               <div key={i}>
                 <p style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>{String(f.label ?? f.key ?? '')}</p>
-                <p style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', margin: 0, wordBreak: 'break-word' }}>{String(f.value ?? '—')}</p>
+                <p style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', margin: 0, wordBreak: 'break-word' }}>{formatReportValue(f.value ?? '—')}</p>
               </div>
             ))}
           </div>
@@ -3239,7 +3239,7 @@ function ExecutiveOverviewPage({
                     {critD && <span style={{ fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 99, background: critD.good ? '#f0fdf4' : '#fef2f2', color: critD.good ? '#15803d' : '#b91c1c' }}>{critD.txt}</span>}
                   </div>
                   {sCrit.comparison_value != null && (
-                    <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>Previous week: {String(sCrit.comparison_value)}</p>
+                    <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>Previous week: {formatReportValue(sCrit.comparison_value)}</p>
                   )}
                 </div>
               )
@@ -3339,7 +3339,7 @@ function ExecutiveOverviewPage({
                   borderTop: `3px solid ${isOvd ? '#ef4444' : isAct ? '#10b981' : '#3b82f6'}`,
                 }}>
                   <p style={{ fontSize: 13, color: '#64748b', fontWeight: 600, marginBottom: 8 }}>{String(mm.label ?? '')}</p>
-                  <p style={{ fontSize: 30, fontWeight: 800, lineHeight: 1, color: isOvd ? '#dc2626' : '#1e293b', marginBottom: supporting ? 6 : 0 }}>{String(mm.value ?? '—')}</p>
+                  <p style={{ fontSize: 30, fontWeight: 800, lineHeight: 1, color: isOvd ? '#dc2626' : '#1e293b', marginBottom: supporting ? 6 : 0 }}>{formatReportValue(mm.value ?? '—')}</p>
                   {supporting && (
                     <p style={{ fontSize: 12, color: '#64748b' }}>{fmtNum(supporting.value as number, 1)}% of planned</p>
                   )}
@@ -3388,7 +3388,7 @@ function ExecutiveOverviewPage({
               return (
                 <div key={i} style={{ flex: '1 1 200px', background: isOvd ? '#fff7ed' : '#fffbeb', border: `1px solid ${isOvd ? '#fed7aa' : '#fde68a'}`, borderRadius: 8, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 13, color: '#64748b', flex: 1 }}>{String(mm!.label ?? '')}</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: isOvd ? '#ea580c' : '#d97706', marginLeft: 12 }}>{String(mm!.value ?? '—')}</span>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: isOvd ? '#ea580c' : '#d97706', marginLeft: 12 }}>{formatReportValue(mm!.value ?? '—')}</span>
                 </div>
               )
             })}
@@ -3441,7 +3441,7 @@ function ExecutiveOverviewPage({
                 {qaSupMet.map((m, i) => (
                   <div key={i} style={{ flex: '1 1 160px', borderRadius: 6, padding: '8px 12px', background: m.semantic_status === 'overdue' ? '#fff7ed' : '#f8fafc', border: `1px solid ${m.semantic_status === 'overdue' ? '#fed7aa' : '#e2e8f0'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 12, color: '#64748b' }}>{String(m.label ?? '')}</span>
-                    <span style={{ fontSize: 20, fontWeight: 800, color: m.semantic_status === 'overdue' ? '#ea580c' : '#1e293b', marginLeft: 8 }}>{String(m.value ?? '—')}</span>
+                    <span style={{ fontSize: 20, fontWeight: 800, color: m.semantic_status === 'overdue' ? '#ea580c' : '#1e293b', marginLeft: 8 }}>{formatReportValue(m.value ?? '—')}</span>
                   </div>
                 ))}
               </div>
@@ -3500,7 +3500,7 @@ function ExecutiveOverviewPage({
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                     {summaryPills.map((p, i) => (
                       <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `3px solid ${p.accent}` }}>
-                        <span style={{ fontSize: 20, fontWeight: 800, color: p.accent, lineHeight: 1 }}>{String(p.value)}</span>
+                        <span style={{ fontSize: 20, fontWeight: 800, color: p.accent, lineHeight: 1 }}>{formatReportValue(p.value)}</span>
                         <span style={{ fontSize: 11, color: '#64748b', lineHeight: 1.3 }}>{p.label}</span>
                       </div>
                     ))}
@@ -3535,7 +3535,7 @@ function ExecutiveOverviewPage({
                                       </span>
                                     )}
                                   </div>
-                                  <p style={{ fontSize: 12, color: '#475569', margin: '0 0 4px', lineHeight: 1.4 }}>{String(ex.description ?? '')}</p>
+                                  <p style={{ fontSize: 12, color: '#475569', margin: '0 0 4px', lineHeight: 1.4 }}>{formatReportValue(ex.description ?? '')}</p>
                                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                     {!!ex.exception_category && (
                                       <span style={{ fontSize: 10, color: '#64748b', fontStyle: 'italic' }}>{String(ex.exception_category)}</span>
@@ -3777,15 +3777,15 @@ function ProgressAnalysisPage({ page, pageIdx, pageWidgets }: ProgressPageProps)
           padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 6,
         }}>
           {!!mgmtAssess.headline && (
-            <p style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', margin: 0 }}>{String(mgmtAssess.headline)}</p>
+            <p style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', margin: 0 }}>{formatReportValue(mgmtAssess.headline)}</p>
           )}
           {!!mgmtAssess.summary && (
-            <p style={{ fontSize: 12, color: '#64748b', lineHeight: 1.55, margin: 0 }}>{String(mgmtAssess.summary)}</p>
+            <p style={{ fontSize: 12, color: '#64748b', lineHeight: 1.55, margin: 0 }}>{formatReportValue(mgmtAssess.summary)}</p>
           )}
           {!!mgmtAssess.recommended_action && (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 2 }}>
               <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', flexShrink: 0, marginTop: 1 }}>ACTION</span>
-              <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.55, margin: 0 }}>{String(mgmtAssess.recommended_action)}</p>
+              <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.55, margin: 0 }}>{formatReportValue(mgmtAssess.recommended_action)}</p>
             </div>
           )}
         </div>
@@ -3968,7 +3968,7 @@ function ScheduleIntelligencePage({ page, pageIdx, pageWidgets }: SchedulePagePr
                   { label: 'Milestones',   value: lookaheadSummary.milestones },
                 ].filter(s => s.value != null).map((s, i) => (
                   <div key={i} style={{ textAlign: 'center', minWidth: 52 }}>
-                    <p style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', margin: 0 }}>{String(s.value)}</p>
+                    <p style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', margin: 0 }}>{formatReportValue(s.value)}</p>
                     <p style={{ fontSize: 10, color: '#94a3b8', margin: '2px 0 0', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{s.label}</p>
                   </div>
                 ))}
@@ -4623,7 +4623,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       { label: 'Planned', metric: planned, color: tok('semantic_planned', '#5741df') },
       { label: 'Actual', metric: actual, color: tok('success', '#359d78') },
     ]
-    const display = (metric: Record<string, unknown>) => String(metric.display_value ?? metric.value_display
+    const display = (metric: Record<string, unknown>) => formatReportValue(metric.display_value ?? metric.value_display
       ?? (typeof metric.value === 'number' ? `${fmtNum(metric.value, 2)}${metric.unit ?? '%'}` : metric.value ?? '—'))
     if (planned || actual) return <div className="a3-progress-overview">
       <div className="a3-progress-values">
@@ -4687,7 +4687,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
       {compactCards.map((card, i) => <div key={String(card.key ?? i)} className="a3-kpi">
         <span>{String(card.label ?? card.title ?? '')}</span>
         <strong style={{ color: '#111827' }}>
-          {card.value_display != null || card.display_value != null ? String(card.value_display ?? card.display_value) : card.value == null ? '—' : typeof card.value === 'number' ? fmtNum(card.value, Number.isInteger(card.value) ? 0 : 2) : String(card.value)}
+          {card.value_display != null || card.display_value != null ? formatReportValue(card.value_display ?? card.display_value) : card.value == null ? '—' : typeof card.value === 'number' ? fmtNum(card.value, Number.isInteger(card.value) ? 0 : 2) : formatReportValue(card.value)}
           {card.unit != null && card.unit !== 'count' && card.value_display == null && card.display_value == null && <small> {String(card.unit)}</small>}
         </strong>
 
@@ -4771,8 +4771,8 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
         const rawDate = String(photo.photo_date_display ?? photo.photo_date ?? '')
         const date = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? fmtDate(`${rawDate.slice(0, 10)}T12:00:00`) : rawDate
         return <figure key={index}>
-          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : caption} />
-          <figcaption><strong>{caption}</strong>{date && <span>{date}</span>}</figcaption>
+          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : formatReportValue(caption)} />
+          <figcaption><strong>{formatReportValue(caption)}</strong>{date && <span>{date}</span>}</figcaption>
         </figure>
       })}
     </div>
@@ -4809,7 +4809,7 @@ const fmtCount = (value: unknown) => {
 function metricText(metric: Metric | undefined, decimals = 2): string {
   if (!metric) return '—'
   const shown = metric.display_value ?? metric.value_display
-  if (shown != null && shown !== '') return String(shown)
+  if (shown != null && shown !== '') return formatReportValue(shown)
   const value = metric.value
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return fmtDay(value.slice(0, 10))
   const n = numeric(value)
@@ -4902,7 +4902,7 @@ function A3OverallProgress({ progress, schedule, project, dataDate }: {
       {[{ label: 'Planned', metric: planned, color: A3_MOCK_COLORS.planned }, { label: 'Actual', metric: actual, color: A3_MOCK_COLORS.actual }].map(({ label, metric, color }) =>
         <div key={label} className="a3m-progress-value"><span>{label}</span><strong style={{ color }}>{pctText(metric)}</strong></div>)}
       {variance && <span className={`a3m-variance ${varianceValue != null && varianceValue < 0 ? 'is-negative' : ''}`}>
-        {variance.display_value != null ? String(variance.display_value) : `${varianceValue != null && varianceValue > 0 ? '+' : ''}${fmtNum(varianceValue, 2)} pp`}
+        {variance.display_value != null ? formatReportValue(variance.display_value) : `${varianceValue != null && varianceValue > 0 ? '+' : ''}${fmtNum(varianceValue, 2)} pp`}
       </span>}
     </div>
     <div className="a3m-progress-bars">
@@ -4981,7 +4981,7 @@ function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | unde
       line={criticalCount?.unit != null && String(criticalCount.unit)}
       note={criticalCount?.comparison_value != null
         ? `${String(criticalCount.comparison_label ?? 'Previous')}: ${fmtCount(criticalCount.comparison_value)}`
-        : criticalCount?.supporting_text != null && String(criticalCount.supporting_text)} />
+        : criticalCount?.supporting_text != null && formatReportValue(criticalCount.supporting_text)} />
     <A3HandoverTile widget={handover} span={eot ? 'wide' : 'full'} />
     {eot && <A3Tile region="tile-eot" widget={scheduleEot ? schedule : progress} label={String(eot.label ?? 'EOT')} color={A3_MOCK_COLORS.neutral} value={metricText(eot, 0)} />}
   </div>
@@ -4998,7 +4998,7 @@ function A3HandoverTile({ widget, span }: { widget?: DashboardWidget; span: 'wid
         const value = numeric(kpi.value)
         return <div key={String(kpi.key ?? kpi.kpi_id ?? index)} className="a3m-kpi-mini">
           <span>{String(kpi.label ?? kpi.key ?? '')}</span>
-          <strong>{kpi.display_value != null ? String(kpi.display_value) : value != null ? fmtNum(value, 2) : renderCellValue(kpi.value)}
+          <strong>{kpi.display_value != null ? formatReportValue(kpi.display_value) : value != null ? fmtNum(value, 2) : renderCellValue(kpi.value)}
             {kpi.unit != null && kpi.display_value == null && <small> {String(kpi.unit)}</small>}</strong>
         </div>
       })}
@@ -5111,7 +5111,7 @@ function A3TradeProgress({ widget, dataDate, fallbackCodes, embedded = false }: 
 }
 
 function A3SimpleTable({ columns, rows, numericFrom = 1, footer }: { columns: ColSpec[]; rows: Record<string, unknown>[]; numericFrom?: number; footer?: Record<string, unknown> }) {
-  const cell = (value: unknown) => typeof value === 'number' ? fmtNum(value, 1) : renderCellValue(value)
+  const cell = renderCellValue
   return <table className="a3m-table">
     <thead><tr>{columns.map((col, i) => <th key={col.key} className={i >= numericFrom ? 'num' : undefined}>{col.label}</th>)}</tr></thead>
     <tbody>{rows.map((row, r) => <tr key={r}>{columns.map((col, i) => <td key={col.key} className={i >= numericFrom ? 'num' : undefined} style={{ color: row[`__color_${col.key}`] as string | undefined }}>{cell(row[col.key])}</td>)}</tr>)}</tbody>
@@ -5224,8 +5224,8 @@ function A3ManpowerTrades({ summary, resources }: { summary?: DashboardWidget; r
   </A3Card>
 }
 
-// Two series per KPI and eight individual bars per chart.
-const A3_KPI_QUANTITY_LIMIT = 4
+// Show up to eight KPIs, with a planned and actual series for each.
+const A3_KPI_QUANTITY_LIMIT = 8
 
 function A3KpiChart({ widget, note, kpiOrder }: { widget?: DashboardWidget; note?: string; kpiOrder: string[] }) {
   const { kpis } = useContext(A3SelectionsContext)
@@ -5307,8 +5307,8 @@ function A3Photos({ widget }: { widget?: DashboardWidget }) {
         const rawDate = String(photo.photo_date_display ?? photo.photo_date ?? '')
         const date = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? fmtDay(rawDate.slice(0, 10)) : rawDate
         return <figure key={index}>
-          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : caption} />
-          <figcaption>{date && <span className="a3m-photo-date">{date}</span>}<span className="a3m-photo-caption">{caption}</span></figcaption>
+          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : formatReportValue(caption)} />
+          <figcaption>{date && <span className="a3m-photo-date">{date}</span>}<span className="a3m-photo-caption">{formatReportValue(caption)}</span></figcaption>
         </figure>
       })}
     </div> : <div className="a3-empty">No progress photographs this week</div>}

@@ -1,3 +1,4 @@
+import { formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import { replaceSectionLink } from '@/lib/appNavigation'
 import { useState, useEffect, useMemo, useRef, createContext, useContext, useCallback } from 'react'
 import {
@@ -237,8 +238,8 @@ function buildChart(
       textAnchor={dense ? 'end' : 'middle'}
       height={dense ? 52 : 28}
     />,
-    <YAxis key="y" tick={{ fontSize: fs }} width={44} />,
-    ...(print ? [] : [<Tooltip key="tip" />]),
+    <YAxis key="y" tick={{ fontSize: fs }} width={44} tickFormatter={formatReportValue} />,
+    ...(print ? [] : [<Tooltip key="tip" formatter={formatReportValue} />]),
     // The print copy is mounted while display:none, where Recharts would measure the legend as
     // 0px tall and draw it over the plot. Print uses the static <PrintLegend> instead.
     ...(print ? [] : [<Legend key="legend" verticalAlign="top" height={26} wrapperStyle={{ fontSize: designNumber(design.charts?.legend_size_pt, 8) * 96 / 72 }} />]),
@@ -332,11 +333,8 @@ function fmtDate(d: string | null | undefined): string {
 
 function fmtVal(v: unknown, unit?: string | null): string {
   if (v === null || v === undefined) return '—'
-  if (typeof v === 'number') {
-    if (unit === '%') return v.toFixed(2)
-    return Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/\.?0+$/, '')
-  }
-  return String(v)
+  if (typeof v === 'number' && unit === '%') return v.toFixed(2)
+  return formatReportValue(v)
 }
 
 function resolveColumns(columns: (string | TableColumn)[] | undefined): TableColumn[] {
@@ -418,7 +416,7 @@ function EditableText({ value, onChange, multiline = false, className = '', styl
       onClick={startEdit}
       title="Click to edit"
     >
-      {value || <span className="italic text-gray-400">—</span>}
+      {value ? formatReportText(value) : <span className="italic text-gray-400">—</span>}
       <span className="no-print absolute -top-2 -right-2 opacity-0 group-hover/et:opacity-100 transition-opacity pointer-events-none bg-blue-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-[9px]">✎</span>
     </Tag>
   )
@@ -510,7 +508,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
                 )}
                 {card.qualification && (
                   <span className="text-[10px] text-gray-400 italic mt-1 leading-snug">
-                    {card.qualification}
+                    {formatReportValue(card.qualification)}
                   </span>
                 )}
               </div>
@@ -551,7 +549,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
           </div>
           </>}
           {cc.qualification && (
-            <p className="text-[11px] text-gray-400 italic mt-1">{cc.qualification}</p>
+            <p className="text-[11px] text-gray-400 italic mt-1">{formatReportValue(cc.qualification)}</p>
           )}
         </figure>
       )
@@ -643,7 +641,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
             />
           </div>
           {pb.qualification && (
-            <p className="text-[11px] text-gray-400 italic mt-1">{pb.qualification}</p>
+            <p className="text-[11px] text-gray-400 italic mt-1">{formatReportValue(pb.qualification)}</p>
           )}
         </div>
       )
@@ -784,7 +782,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
             </table>
           </div>
           {tc.footer_note && (
-            <p className="text-[11px] text-gray-400 italic mt-1">{tc.footer_note}</p>
+            <p className="text-[11px] text-gray-400 italic mt-1">{formatReportValue(tc.footer_note)}</p>
           )}
         </div>
       )
@@ -814,7 +812,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
             <figcaption className="text-[11px] text-gray-400 mt-1 text-center">
               {[c.image_reference, c.work_area, c.photo_date]
                 .filter(v => v != null)
-                .map(String)
+                .map(formatReportValue)
                 .join(' · ')}
             </figcaption>
           )}
@@ -864,7 +862,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
                     <figcaption className="text-[11px] text-gray-400 mt-1 text-center">
                       {[ref, area, date, caption]
                         .filter(v => v != null)
-                        .map(String)
+                        .map(formatReportValue)
                         .join(' · ')}
                     </figcaption>
                   )}
@@ -931,7 +929,7 @@ function renderBlock(block: ASTBlock, idx: number, isLandscape = false, design: 
               </table>
             </div>
             {tc.footer_note && (
-              <p className="text-[11px] text-gray-400 italic mt-1">{tc.footer_note}</p>
+              <p className="text-[11px] text-gray-400 italic mt-1">{formatReportValue(tc.footer_note)}</p>
             )}
           </div>
         )

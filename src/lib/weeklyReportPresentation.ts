@@ -9,7 +9,7 @@ export function weeklyScheduleDelayHeadline(card: {
     || !/^delayed$/i.test(String(card.value ?? '').trim())
     || !/days?\s+beyond\s+(?:reference|baseline|contractual)\s+completion/i.test(card.comparison_label ?? '')
     || typeof card.comparison_value !== 'number' || !Number.isFinite(card.comparison_value) || card.comparison_value <= 0) return null
-  return `${card.comparison_value.toLocaleString('en-GB')} ${card.comparison_value === 1 ? 'day' : 'days'} Delayed`
+  return `${card.comparison_value.toLocaleString('en-GB', { maximumFractionDigits: 2 })} ${card.comparison_value === 1 ? 'day' : 'days'} Delayed`
 }
 
 const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')

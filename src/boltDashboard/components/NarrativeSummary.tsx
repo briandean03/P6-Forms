@@ -1,3 +1,4 @@
+import { formatReportValue } from '@/lib/reportPrecision';
 import { WidgetAst } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
 
@@ -25,7 +26,7 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
         const bullets = Array.isArray(section.bullets) ? (section.bullets as Rec[]) : [];
         // Prose sections are split into sentence-level bullets so both section
         // shapes render as the same scannable list.
-        const narrativeText = String(section.narrative ?? section.content ?? "").trim();
+        const narrativeText = formatReportValue(section.narrative ?? section.content ?? "").trim();
         const proseBullets =
           !bullets.length && narrativeText
             ? narrativeText
@@ -42,8 +43,8 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
               <ul className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-2.5 md:grid-cols-2">
                 {bullets.map((bullet, bi) => {
                   const activity = String(bullet.activity ?? "").trim();
-                  const status = String(bullet.verified_achievement ?? bullet.planned_action ?? "").trim();
-                  const text = String(bullet.text ?? bullet.narrative ?? bullet.content ?? "").trim();
+                  const status = formatReportValue(bullet.verified_achievement ?? bullet.planned_action ?? "").trim();
+                  const text = formatReportValue(bullet.text ?? bullet.narrative ?? bullet.content ?? "").trim();
                   return (
                     <li
                       key={String(bullet.activity ?? bi)}
@@ -85,7 +86,7 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
             {metrics.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {metrics.map((metric, mi) => {
-                  const display = String(metric.display_value ?? metric.value ?? "—");
+                  const display = formatReportValue(metric.display_value ?? metric.value ?? "—");
                   const unit = metric.unit && !display.includes(String(metric.unit)) ? String(metric.unit) : null;
                   return (
                     <div

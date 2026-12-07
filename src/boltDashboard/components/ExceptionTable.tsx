@@ -1,3 +1,4 @@
+import { formatReportValue } from '@/lib/reportPrecision';
 import { WidgetAst } from "@/boltDashboard/api/dashboardApi";
 import { radius, ThemeTokens } from "@/boltDashboard/theme/designTheme";
 import { DataTable, TableColumn } from "@/boltDashboard/components/widgetPrimitives";
@@ -63,7 +64,7 @@ export function ExceptionTable({ theme, ast }: { theme: ThemeTokens; ast: Widget
               </p>
             ) : null}
             <p className="mt-2 text-[13px] leading-6 break-words" style={{ color: theme.colors.text_secondary, overflowWrap: "anywhere" }}>
-              {String(r.description ?? "")}
+              {formatReportValue(r.description ?? "")}
             </p>
           </div>
         ))}

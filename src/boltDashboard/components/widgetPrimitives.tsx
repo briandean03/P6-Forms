@@ -1,3 +1,4 @@
+import { formatReportValue } from '@/lib/reportPrecision';
 import { ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { AlertTriangle } from "lucide-react";
@@ -169,7 +170,7 @@ export function formatCellValue(value: unknown, dataType?: string): string {
     const d = new Date(value);
     if (!isNaN(d.getTime())) return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
   }
-  return String(value);
+  return formatReportValue(value);
 }
 
 function MatrixPrintOnly({ children }: { children: ReactNode }) {
