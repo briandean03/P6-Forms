@@ -21,3 +21,13 @@ export function writeStoredStrings(key: string, values: string[] | null): void {
     // Storage may be unavailable (private mode); selection just won't persist.
   }
 }
+
+export const dashboardStorageKey = (schema: string, project: string) => `bolt-dashboard:${schema}:${project}`;
+
+export const kpiNameOf = (row: Record<string, unknown>): string =>
+  String(row.kpi_key ?? row.kpi_name ?? row.kpi_label ?? row.kpi ?? row.label ?? row.key ?? "");
+
+export const tradeCodeOf = (row: Record<string, unknown>): string =>
+  String(row.trade_code ?? row.row_id ?? "");
+
+export const defaultTradeCodes = ["ST", "MS", "PS", "PL", "TL", "FC", "CW", "WD", "HV", "EL"];

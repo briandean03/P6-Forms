@@ -1,3 +1,5 @@
+import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
+import { a3MockupSlots, isAiGeneratedWidget, reportPhotoCaption } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -32,6 +34,7 @@ interface A3Region {
   row_span: number
   widget_ids: string[]
   presentation_mode: string
+  sideBySide?: boolean
   band?: string
   grid_column?: number
   grid_row?: number
@@ -4486,6 +4489,19 @@ function KpiPerformancePage({ page, pageIdx, pageWidgets }: KpiPageProps) {
 
 // A3 has a fixed physical canvas. Its widgets must fit their cells rather than
 // forcing the entire sheet (including every label) to shrink to screen heights.
+const A3PhotoDescriptions = createContext<ReadonlyMap<string, string>>(new Map())
+const photoFileUrl = (photo: Record<string, unknown>) => String(photo.photo_url ?? photo.image_url ?? photo.imageurl ?? '')
+const photoStorageUrl = (url: string) => url.split(/[?#]/, 1)[0]
+
+const A3SelectionsContext = createContext<{ kpis: string[] | null; trades: string[] | null }>({ kpis: null, trades: null })
+
+function AiStars({ widget }: { widget: DashboardWidget }) {
+  const ast = widget.widget_ast ?? {}
+  return isAiGeneratedWidget(ast, getContent(ast))
+    ? <img className="a3-ai-indicator" src={`${import.meta.env.BASE_URL}ai-stars.svg`} alt="AI-generated content" title="AI-generated content" />
+    : null
+}
+
 function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Region }) {
   const statusColor = useStatusColor()
   const tok = useContext(DesignContext)
@@ -4493,26 +4509,38 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   const content = getContent(widget.widget_ast ?? {})
   const nested = content.chart as Record<string, unknown> | undefined
   const c = nested ? { ...content, ...nested } : content
-  const type = widget.widget_type ?? ''
+  const type = widget.widget_id === 'WGT-009' ? 'line_chart'
+    : widget.widget_id === 'WGT-032' ? 'horizontal_bar_chart'
+    : widget.widget_type ?? ''
   const palette = useChartPalette()
   const dataDate = useContext(DataDateContext)
   // Match the screen charts: explicit source colour, then dashboard palette.
   const seriesColor = (series: SeriesSpec, index: number) => series.color ?? palette[index % palette.length]
+  const { kpis, trades: selectedTrades } = useContext(A3SelectionsContext)
+  const photoDescriptions = useContext(A3PhotoDescriptions)
   const allData = (c.data ?? []) as Record<string, unknown>[]
+  const isKpiComparison = ['WGT-038', 'WGT-039', 'WGT-040'].includes(widget.widget_id ?? '')
+  const selectedData = isKpiComparison && kpis !== null ? allData.filter(row => kpis.includes(kpiNameOf(row))) : allData
   const weekly = type.includes('bar_chart') && /period|week/.test(String(c.category_field ?? ''))
-  const data = weekly ? allData.slice(-9) : allData
-  const xKey = String(c.category_field ?? c.x_key ?? c.x_axis ?? 'category')
-  const series = useNormalisedSeries(c, xKey)
+  const data = weekly ? selectedData.slice(-9) : selectedData
+  const xKey = String(c.category_field ?? c.x_key ?? c.x_axis ?? (isKpiComparison ? 'kpi_key' : widget.widget_id === 'WGT-032' ? 'resource_name' : 'category'))
+  const normalisedSeries = useNormalisedSeries(c, xKey)
+  const series = widget.widget_id === 'WGT-032' && allData.some(row => 'planned_manpower' in row || 'actual_manpower' in row)
+    ? [{ key: 'planned_manpower', label: 'Planned' }, { key: 'actual_manpower', label: 'Actual' }]
+    : normalisedSeries
+  const categoryLabels = new Map(data.map(row => [String(row[xKey]), row.kpi_name ?? row.kpi_label ?? row[xKey]]))
   const empty = (c.empty_state ?? {}) as { heading?: string; message?: string }
   const noData = <div className="a3-empty"><strong>{empty.heading ?? 'No data available'}</strong>{empty.message && <span>{empty.message}</span>}</div>
 
   if (type.includes('chart') && !['donut_chart', 'pie_chart'].includes(type)) {
-    if (!data.length) return noData
+    if (!data.length) return isKpiComparison && kpis !== null && allData.length
+      ? <div className="a3-empty">No selected KPIs for this report.</div>
+      : noData
     const isLine = type === 'line_chart' || type === 'area_chart'
     const horizontal = type === 'horizontal_bar_chart'
     const axisTick = { fontSize: designNumber(printTypography.chart_axis_label_pt, 6) * 96 / 72, fill: tok('chart_axis_label', '#64748b') }
     const category = (value: unknown) => {
-      const text = String(value ?? '')
+      const text = String((isKpiComparison ? categoryLabels.get(String(value)) : value) ?? value ?? '')
       return /^\d{4}-\d{2}-\d{2}/.test(text) ? fmtDate(text) : text
     }
     const marker = findDataDateLabel(data, xKey, xKey, dataDate)
@@ -4560,16 +4588,54 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     </div>
   }
 
-  if (type === 'kpi_group' || type === 'kpi_card') {
-    const rawItems = (c.items ?? c.kpis ?? c.metrics ?? c.cards ?? [c]) as (KpiItem & Record<string, unknown>)[]
+  if (widget.widget_id === 'WGT-002') {
+    const items = (c.components ?? c.kpis ?? c.items ?? []) as Record<string, unknown>[]
+    const find = (...keys: string[]) => items.find(item => keys.includes(String(item.component_id ?? item.key)))
+    const planned = find('cumulative_planned_progress', 'overall_planned_progress')
+    const actual = find('cumulative_actual_progress', 'overall_actual_progress')
+    const variance = find('planned_vs_actual_variance', 'progress_variance')
+    const duration = find('project_duration')
+    const durationBar = designObject(duration?.duration_bar)
+    const durationSegments = (durationBar.segments ?? []) as Record<string, unknown>[]
+    const durationCaption = duration?.display_value ?? duration?.value_display ?? durationBar.caption
+    const metrics = [
+      { label: 'Planned', metric: planned, color: tok('semantic_planned', '#5741df') },
+      { label: 'Actual', metric: actual, color: tok('success', '#359d78') },
+    ]
+    const display = (metric: Record<string, unknown>) => String(metric.display_value ?? metric.value_display
+      ?? (typeof metric.value === 'number' ? `${fmtNum(metric.value, 2)}${metric.unit ?? '%'}` : metric.value ?? '—'))
+    if (planned || actual) return <div className="a3-progress-overview">
+      <div className="a3-progress-values">
+        {metrics.map(({ label, metric, color }) => metric && <div key={label}>
+          <span>{label}</span><strong style={{ color }}>{display(metric)}</strong>
+        </div>)}
+        {variance && <small>{display(variance)}</small>}
+      </div>
+      {metrics.map(({ label, metric, color }) => typeof metric?.value === 'number' && <div className="a3-progress-meter" key={label}>
+        <span>{label}</span><div className="a3-trade-track"><div style={{ width: `${Math.max(0, Math.min(metric.value, 100))}%`, background: color }} /></div>
+      </div>)}
+      {duration && <div className="a3-progress-duration">
+        <strong>Project duration</strong>{durationCaption != null && <span> · {String(durationCaption)}</span>}
+        {durationSegments.length > 0 && <div className="a3-duration-segments">
+          {durationSegments.map((segment, index) => typeof segment.value === 'number' && segment.value > 0 &&
+            <span key={index} style={{ flex: segment.value }} title={String(segment.label ?? segment.key ?? '')} />)}
+        </div>}
+      </div>}
+    </div>
+  }
+
+  const nestedCards = Array.isArray(c.sections) ? c.sections.flatMap(section => section.cards ?? []) : null
+  if (['kpi_group', 'kpi_card', 'kpi_grid'].includes(type) || nestedCards?.length || Array.isArray(c.primary_metrics)) {
+    const rawItems = (c.items ?? c.kpis ?? c.metrics ?? c.cards ?? c.primary_metrics ?? nestedCards ?? c.components ?? [c]) as (KpiItem & Record<string, unknown>)[]
+    if (!rawItems.length) return noData
     const cards: Record<string, unknown>[] = normaliseKpiItems(rawItems)
     const previousActual = cards.find(card => /actual/i.test(String(card.key ?? card.label ?? '')) && card.comparison_value != null)
     if (previousActual) cards.push({ label: 'Previous actual', value: previousActual.comparison_value, unit: previousActual.unit })
-    return <div className="a3-kpis" style={{ gridTemplateColumns: `repeat(${Math.max(1, cards.length)}, minmax(0, 1fr))` }}>
-      {cards.map((card, i) => <div key={String(card.key ?? i)} className="a3-kpi" style={{ background: '#f9fafb' }}>
+    return <div className="a3-kpis" style={{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, cards.length))}, minmax(0, 1fr))` }}>
+      {cards.map((card, i) => <div key={String(card.key ?? i)} className="a3-kpi" style={{ background: 'var(--a3-summary-tint, #eeebfa)' }}>
         <span>{String(card.label ?? card.title ?? '')}</span>
         <strong style={{ color: '#111827' }}>
-          {card.value == null ? '—' : typeof card.value === 'number' ? fmtNum(card.value, Number.isInteger(card.value) ? 0 : 2) : String(card.value)}
+          {card.value_display != null || card.display_value != null ? String(card.value_display ?? card.display_value) : card.value == null ? '—' : typeof card.value === 'number' ? fmtNum(card.value, Number.isInteger(card.value) ? 0 : 2) : String(card.value)}
           {card.unit != null && <small> {String(card.unit)}</small>}
         </strong>
         {card.comparison_value != null && card !== previousActual && <small>Previous: {typeof card.comparison_value === 'number' ? fmtNum(card.comparison_value, 2) : String(card.comparison_value)}</small>}
@@ -4578,7 +4644,8 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   }
 
   if (type.includes('table')) {
-    const rows = (c.rows ?? c.activities ?? c.items ?? []) as Record<string, unknown>[]
+    const tableRows = (c.rows ?? c.activities ?? c.items ?? c.data ?? []) as Record<string, unknown>[]
+    const rows = isKpiComparison && kpis !== null ? tableRows.filter(row => kpis.includes(kpiNameOf(row))) : tableRows
     if (!rows.length) return noData
     const columns = toColSpecs((c.columns ?? Object.keys(rows[0])) as unknown[])
     if (type === 'financial_status_table' && rows.length === 1) {
@@ -4586,18 +4653,21 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     }
     // A single-sheet overview explicitly summarises long registers. Full data
     // remains in the normal dashboard; omitted rows are never silently hidden.
+    const rowLimit = ['WGT-013', 'WGT-017', 'WGT-021', 'WGT-025'].includes(widget.widget_id ?? '') ? 6 : 3
     const summaryColumns = columns.slice(0, 3)
     return <div className="a3-table-summary"><table><thead><tr>{summaryColumns.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
-      <tbody>{rows.slice(0, 3).map((row, i) => <tr key={i}>{summaryColumns.map(col => <td key={col.key}><span title={renderCellValue(row[col.key])}>{renderCellValue(row[col.key])}</span></td>)}</tr>)}</tbody></table>
-      {(rows.length > 3 || columns.length > 3) && <p>Summary: {Math.min(3, rows.length)} of {rows.length} rows, {summaryColumns.length} of {columns.length} columns. Full register in dashboard.</p>}
+      <tbody>{rows.slice(0, rowLimit).map((row, i) => <tr key={i}>{summaryColumns.map(col => <td key={col.key}><span title={renderCellValue(row[col.key])}>{renderCellValue(row[col.key])}</span></td>)}</tr>)}</tbody></table>
+      {(rows.length > rowLimit || columns.length > 3) && <p>Summary: {Math.min(rowLimit, rows.length)} of {rows.length} rows, {summaryColumns.length} of {columns.length} columns. Full register in dashboard.</p>}
     </div>
   }
 
   if (type === 'trade_schedule_gantt') {
     const trades = (Array.isArray(c.trades) && c.trades.length ? c.trades : c.data ?? []) as Record<string, unknown>[]
     if (!trades.length) return noData
-    const codes = region?.presentation_selection?.selected_trade_codes
-    const shown = codes?.length ? codes.flatMap(code => trades.filter(row => row.trade_code === code)) : trades
+    const defaultTrades = defaultTradeCodes.filter(code => trades.some(row => tradeCodeOf(row) === code))
+    const codes = selectedTrades ?? (defaultTrades.length ? defaultTrades : region?.presentation_selection?.selected_trade_codes)
+    const shown = codes ? codes.flatMap(code => trades.filter(row => tradeCodeOf(row) === code)) : trades
+    if (!shown.length) return <div className="a3-empty">No selected trades for this report.</div>
     const percent = (row: Record<string, unknown>, kind: 'planned' | 'actual') => {
       const nested = row[kind] as Record<string, unknown> | undefined
       const value = Number(nested?.cumulative_percent_complete ?? row[`trade_cumulative_${kind}_percent_complete`] ?? 0)
@@ -4611,13 +4681,21 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     </div>
   }
 
-  if (type === 'photo_gallery') {
+  if (type === 'photo_gallery' || type === 'progress_photo_gallery') {
     const photos = (c.photos ?? c.images ?? c.items ?? []) as Record<string, unknown>[]
     if (!photos.length) return noData
-    return <div className="a3-photo-grid" style={{ gridTemplateColumns: `repeat(${photos.length === 1 ? 1 : photos.length <= 4 ? 2 : 3}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(photos.length / (photos.length === 1 ? 1 : photos.length <= 4 ? 2 : 3))}, minmax(0, 1fr))` }}>{photos.map((photo, index) => {
-      const url = String(photo.photo_url ?? photo.image_url ?? photo.imageurl ?? '')
-      return <figure key={index}><img src={url} alt={String(photo.caption_or_description ?? photo.caption ?? `Progress photograph ${index + 1}`)} /><figcaption>{index + 1} · {String(photo.photo_date_display ?? photo.photo_date ?? '')}</figcaption></figure>
-    })}</div>
+    const columns = Math.min(photos.length, 3)
+    return <div className="a3-photo-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(photos.length / columns)}, minmax(0, 1fr))` }}>
+      {photos.map((photo, index) => {
+        const url = photoFileUrl(photo)
+        const caption = photoDescriptions.get(photoStorageUrl(url)) ?? reportPhotoCaption(photo)
+        const date = String(photo.photo_date_display ?? photo.photo_date ?? '')
+        return <figure key={index}>
+          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : caption} />
+          <figcaption><strong>{caption}</strong>{date && <span>{date}</span>}</figcaption>
+        </figure>
+      })}
+    </div>
   }
 
   // Preserve existing renderers for other supported widget types.
@@ -4629,7 +4707,7 @@ type A3PageProps = {
   widgets: DashboardWidget[]
 }
 
-function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
+function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { print?: boolean }) {
   const tok = useContext(DesignContext)
   const isPrinting = usePrintMode()
 
@@ -4637,9 +4715,9 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
   const ctx = a3?.dashboard_context
   const footerCfg = a3?.footer
 
-  // Read regions from a3_layout, skip header/footer metadata regions (no widget_ids)
+  // Historical layouts may include header and footer entries without widgets.
   const nonWidgetIds = new Set(a3?.planning_metadata?.non_widget_region_ids ?? [])
-  const regions: A3Region[] = [...(a3?.layout?.regions ?? [])]
+  const storedRegions: A3Region[] = [...(a3?.layout?.regions ?? [])]
     .sort((a, b) => (a.region_order ?? 0) - (b.region_order ?? 0))
     .filter(r => !nonWidgetIds.has(r.region_id) && r.widget_ids.length > 0)
 
@@ -4650,9 +4728,24 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
     return m
   }, [widgets])
 
+  const mockupRegions = a3MockupSlots.flatMap((slot, index) => {
+    const widgetIds: string[] = slot.ids.filter(id => widgetById[id])
+    if (!widgetIds.length && 'fallbackId' in slot && widgetById[slot.fallbackId]) widgetIds.push(slot.fallbackId)
+    if (!widgetIds.length) return []
+    return [{
+      region_id: `mockup-${index}`, title: slot.title, widget_ids: widgetIds,
+      region_order: index, column_span: slot.span, row_span: 1, grid_column: slot.column,
+      global_grid_row: slot.row + 1, height_mm: slot.row === 1 ? 74 : 94,
+      presentation_mode: '', sideBySide: 'sideBySide' in slot && slot.sideBySide,
+    }]
+  })
+  // Sparse historical reports may only have their original configured regions.
+  const useMockup = mockupRegions.length > 1 || !storedRegions.length
+  const regions: A3Region[] = useMockup ? mockupRegions : storedRegions
+
   // Keep the screen as lightweight as before: mount compact charts only for
   // the print lifecycle. The stable shell lets preparePrint flush their mount.
-  if (!isPrinting) return <CompactContext.Provider value={true}><div className="a3-page a3-print-sheet" style={{ height: '297mm' }} /></CompactContext.Provider>
+  if (print && !isPrinting) return <CompactContext.Provider value={true}><div className="a3-page a3-print-sheet" style={{ height: '297mm' }} /></CompactContext.Provider>
 
   const dataDate = ctx?.data_date ?? structure.data_date ?? ''
   const weekNum  = ctx?.week_num  ?? structure.week_num  ?? ''
@@ -4708,13 +4801,13 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
         On screen this renders as a normal scrollable preview.
       */}
       <div
-        className="a3-page a3-print-sheet"
-        style={{ background: tok('canvas', '#f1f5f9'), padding: '3mm', height: '297mm', display: 'flex', flexDirection: 'column' }}
+        className={print ? 'a3-page a3-print-sheet a3-mockup' : 'a3-screen-page a3-mockup'}
+        style={{ background: tok('canvas', '#f1f5f9'), padding: '3mm', height: print ? '297mm' : undefined, display: 'flex', flexDirection: 'column' }}
       >
         {/* ── Header bar ──────────────────────────────────────────────────────── */}
         <div
           className="a3-heading flex items-center justify-between px-1 py-2 mb-2"
-          style={{ background: tok('primary', '#1d4ed8'), color: tok('text_on_primary', '#ffffff'), flexShrink: 0 }}
+          style={{ background: '#e9e6f8', color: '#242044', flexShrink: 0, paddingInline: '3mm' }}
         >
           <div className="flex items-center gap-2">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -4732,9 +4825,9 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
           </div>
         </div>
 
-        {/* ── Widget grid — driven entirely by a3_layout.layout.regions ───────── */}
+        {/* The same widget grid drives preview and print. */}
         <div className="a3-grid-area">
-          {!a3 ? (
+          {!a3 && !regions.length ? (
             <p className="text-xs text-gray-400 italic p-4">
               No A3 layout configured for this report. Please ensure the a3_layout column is populated.
             </p>
@@ -4743,7 +4836,12 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
               No widget regions found in the A3 layout.
             </p>
           ) : (
-            <div className="a3-region-grid grid grid-cols-12 gap-2" style={{ gridTemplateRows: layoutRows.map(row => `minmax(80px, ${row.weight}fr)`).join(' ') }}>
+            <div className="a3-region-grid grid gap-2" style={{
+              gridTemplateColumns: `repeat(${useMockup ? 24 : 12}, minmax(0, 1fr))`,
+              gridTemplateRows: layoutRows.map(row => print
+                ? `minmax(0, ${row.weight}fr)`
+                : `minmax(${row.weight * 3.4}px, auto)`).join(' '),
+            }}>
               {regions.map((region, ri) => {
                 const regionWidgets = region.widget_ids.map(id => widgetById[id]).filter(Boolean) as DashboardWidget[]
 
@@ -4751,6 +4849,7 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
                   <div
                     key={region.region_id ?? ri}
                     className={`dashboard-panel ${spanClass(region.column_span)} bg-white rounded-lg border shadow-sm flex flex-col`}
+                    data-report-region={region.region_id}
                     style={{ borderColor: tok('subtle_border', '#d5dced'), padding: '6px 8px', minWidth: 0, minHeight: 0, gridRow: placements[ri], gridColumn: region.grid_column ? `${region.grid_column} / span ${region.column_span}` : undefined }}
                   >
                     {/* Region title */}
@@ -4758,7 +4857,7 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
                       className="a3-region-title font-bold mb-1 leading-tight flex-shrink-0"
                       style={{ color: tok('muted_text', '#94a3b8') }}
                     >
-                      {region.title}
+                      {region.title}{regionWidgets.length === 1 && <AiStars widget={regionWidgets[0]} />}
                     </p>
 
                     {/* Render each widget in the region */}
@@ -4779,7 +4878,7 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
                         } />
                       </div>
                     ) : (
-                      <div className="a3-widget-stack">
+                      <div className={`a3-widget-stack${region.sideBySide ? ' a3-widget-pair' : ''}`}>
                         {regionWidgets.map((w, wi) => (
                           <div key={w.widget_id ?? wi} data-widget-body className="a3-widget-slot a3-widget-stack-item">
                             {wi > 0 && (
@@ -4788,7 +4887,7 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
                             {w.widget_title && (
                               <p className="text-[8px] font-semibold uppercase tracking-wider mb-1"
                                  style={{ color: tok('muted_text', '#94a3b8') }}>
-                                {w.widget_title}{/bar_chart/.test(w.widget_type ?? '') ? ' · Latest up to 9 observations' : ''}
+                                {w.widget_title}<AiStars widget={w} />
                               </p>
                             )}
                             <div className="a3-widget-slot"><A3Widget region={region} widget={w} /></div>
@@ -4823,230 +4922,6 @@ function A3PrintDashboardPage({ structure, widgets }: A3PageProps) {
     </CompactContext.Provider>
   )
 }
-
-function A3WeeklyDashboardPage({ structure, widgets }: A3PageProps) {
-  const tok = useContext(DesignContext)
-  const isPrinting = usePrintMode()
-
-  const a3 = structure.a3_layout
-  const ctx = a3?.dashboard_context
-  const footerCfg = a3?.footer
-
-  // All regions sorted by region_order — header/footer included for grid row mapping
-  const allRegions: A3Region[] = [...(a3?.layout?.regions ?? [])]
-    .sort((a, b) => (a.region_order ?? 0) - (b.region_order ?? 0))
-
-  // Non-widget region IDs (header/footer metadata bands)
-  const nonWidgetIds = new Set(a3?.planning_metadata?.non_widget_region_ids ?? [])
-
-  // Map widget_id → DashboardWidget
-  const widgetById = useMemo(() => {
-    const m: Record<string, DashboardWidget> = {}
-    for (const w of widgets) { if (w.widget_id) m[w.widget_id] = w }
-    return m
-  }, [widgets])
-
-  const dataDate   = ctx?.data_date   ?? structure.data_date   ?? ''
-  const weekNum    = ctx?.week_num    ?? structure.week_num    ?? ''
-  const title      = ctx?.dashboard_title ?? structure.dashboard_title ?? 'Weekly Project Dashboard'
-  const reportType = ctx?.report_type ?? 'Weekly Progress Report'
-  const projectId  = ctx?.project_id  ?? ''
-  const reportId   = ctx?.report_id   ?? ''
-  const designVer  = ctx?.design_version ?? ''
-
-  // Build the page-level CSS grid row template from unique global_grid_row heights.
-  const rowHeightMap = new Map<number, number>()
-  for (const r of allRegions) {
-    const gr = r.global_grid_row ?? 0
-    if (!rowHeightMap.has(gr)) rowHeightMap.set(gr, r.height_mm ?? 42)
-  }
-  const sortedRows = [...rowHeightMap.entries()].sort((a, b) => a[0] - b[0])
-  // Map from global_grid_row number → CSS grid row index (1-based)
-  const rowToGridRow = new Map<number, number>()
-  sortedRows.forEach(([rowNum], idx) => rowToGridRow.set(rowNum, idx + 1))
-
-  // On screen: rows are auto-sized so content is never clipped.
-  // On print:  rows use exact mm heights to fit the A3 page.
-  const gridTemplateRows = isPrinting
-    ? sortedRows.map(([, h]) => `${h}mm`).join(' ')
-    : sortedRows.map(([, h]) => `minmax(${h * 3.78}px, auto)`).join(' ')
-
-  const paperMargin = 12 // mm
-
-  if (!a3) {
-    return (
-      <div className="a3-screen-page" style={{ padding: 16 }}>
-        <p className="text-xs text-gray-400 italic">
-          No A3 layout configured for this report.
-        </p>
-      </div>
-    )
-  }
-
-  return (
-    <CompactContext.Provider value={true}>
-      {/*
-        On screen: width follows the available report area and height is auto
-        so content is never clipped. On print: both dimensions are constrained to
-        the A3 page via @media print rules in index.css.
-      */}
-      <div
-        className="a3-screen-page"
-        style={{
-          width: '100%',
-          height: isPrinting ? '297mm' : 'auto',
-          boxSizing: 'border-box',
-          padding: `${paperMargin}mm`,
-          background: tok('canvas', '#f6f7fb'),
-          display: 'grid',
-          gridTemplateRows,
-          gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
-          gap: '1.5mm',
-          overflow: isPrinting ? 'hidden' : 'visible',
-        }}
-      >
-        {allRegions.map((region, ri) => {
-          const gridRow    = rowToGridRow.get(region.global_grid_row ?? 0) ?? 1
-          const gridColStart = region.grid_column ?? 1
-          const gridColEnd   = gridColStart + (region.column_span ?? 1)
-          const isNonWidget  = nonWidgetIds.has(region.region_id)
-
-          // ── Header band ─────────────────────────────────────────────────────
-          if (region.band === 'header' || isNonWidget && region.band === 'header') {
-            return (
-              <div
-                key={region.region_id}
-                style={{
-                  gridRow,
-                  gridColumn: `${gridColStart} / ${gridColEnd}`,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  borderBottom: `1px solid ${tok('subtle_border', '#dce1ed')}`,
-                  paddingBottom: '1.5mm',
-                  minWidth: 0,
-                  minHeight: 0,
-                  overflow: 'hidden',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '15pt', fontWeight: 800, margin: 0, letterSpacing: -0.4, color: tok('text_primary', '#18233d'), lineHeight: 1.2 }}>
-                    {title}
-                  </div>
-                  <div style={{ fontSize: '7pt', color: tok('text_secondary', '#647189'), lineHeight: 1.4 }}>
-                    {reportType} · A3 Executive Summary
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right', fontSize: '7pt', color: tok('text_secondary', '#647189'), lineHeight: 1.5 }}>
-                  {projectId && <div>Project: <strong>{projectId}</strong></div>}
-                  {weekNum   && <div>Week {weekNum}</div>}
-                  {dataDate  && <div>Data Date: <strong>{dataDate}</strong></div>}
-                </div>
-              </div>
-            )
-          }
-
-          // ── Footer band ─────────────────────────────────────────────────────
-          if (region.band === 'footer' || isNonWidget && region.band === 'footer') {
-            return (
-              <div
-                key={region.region_id}
-                style={{
-                  gridRow,
-                  gridColumn: `${gridColStart} / ${gridColEnd}`,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '6.5pt',
-                  color: tok('text_secondary', '#647189'),
-                  minWidth: 0,
-                  minHeight: 0,
-                  overflow: 'hidden',
-                }}
-              >
-                <div style={{ display: 'flex', gap: '6mm' }}>
-                  {footerCfg?.show_project_id  && projectId && <span>Project: {projectId}</span>}
-                  {footerCfg?.show_report_id   && reportId  && <span>Report ID: {reportId}</span>}
-                </div>
-                <div style={{ display: 'flex', gap: '6mm' }}>
-                  {footerCfg?.show_data_date      && dataDate  && <span>Data Date: {dataDate}</span>}
-                  {footerCfg?.show_design_version && designVer && <span>Design v{designVer}</span>}
-                </div>
-              </div>
-            )
-          }
-
-          // ── Widget panel ─────────────────────────────────────────────────────
-          const regionWidgets = region.widget_ids.map(id => widgetById[id]).filter(Boolean) as DashboardWidget[]
-
-          return (
-            <div
-              key={region.region_id ?? ri}
-              className="dashboard-panel"
-              style={{
-                gridRow,
-                gridColumn: `${gridColStart} / ${gridColEnd}`,
-                border: `1px solid ${tok('subtle_border', '#dce2ee')}`,
-                borderRadius: 7,
-                background: '#fff',
-                minWidth: 0,
-                minHeight: 0,
-                overflow: isPrinting ? 'hidden' : 'visible',
-                padding: '2mm 2.4mm 1.8mm',
-                display: 'flex',
-                flexDirection: 'column',
-              }}
-            >
-              {/* Panel title */}
-              <div className="dashboard-panel-title" style={{
-                fontSize: '8pt', fontWeight: 800, color: tok('text_primary', '#22314b'),
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                flexShrink: 0, marginBottom: '2mm', lineHeight: 1.2,
-              }}>
-                {region.title}
-              </div>
-
-              {/* Widget content */}
-              <div style={{ flex: 1, minHeight: isPrinting ? 0 : 'auto', position: 'relative' }}>
-                {regionWidgets.length === 0 ? (
-                  <div style={{
-                    height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    flexDirection: 'column', gap: 4, background: '#fafbfe',
-                    border: '1px dashed #d6dfec', borderRadius: 5, padding: '2mm',
-                  }}>
-                    <span style={{ fontSize: '14pt', color: '#9aa6b9' }}>⋯</span>
-                    <span style={{ fontSize: '7pt', fontWeight: 600, color: '#64718a' }}>
-                      {region.widget_ids.length > 0 ? 'Data not loaded' : 'No data'}
-                    </span>
-                  </div>
-                ) : regionWidgets.length === 1 ? (
-                  <WidgetInner widget={regionWidgets[0]} />
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5mm', height: '100%' }}>
-                    {regionWidgets.map((w, wi) => (
-                      <div key={w.widget_id ?? wi} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                        {wi > 0 && <div style={{ borderTop: `1px solid ${tok('subtle_border', '#e2e8f0')}`, marginBottom: '1mm' }} />}
-                        {w.widget_title && (
-                          <div style={{ fontSize: '7pt', fontWeight: 700, color: tok('muted_text', '#94a3b8'), marginBottom: '1mm', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                            {w.widget_title}
-                          </div>
-                        )}
-                        <div style={{ flex: 1, minHeight: 0 }}>
-                          <WidgetInner widget={w} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </CompactContext.Provider>
-  )
-}
-
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
@@ -5119,6 +4994,7 @@ export function ReportDashboardForm({
   const [selectedStructureId, setSelectedStructureId] = useState<string>('')
   const [selectedStructure, setSelectedStructure] = useState<DashboardStructure | null>(null)
   const [widgets, setWidgets] = useState<DashboardWidget[]>([])
+  const [photoDescriptions, setPhotoDescriptions] = useState<ReadonlyMap<string, string>>(new Map())
   // true until the first structure+widgets fetch settles — avoids a one-frame "No pages" flash
   const [loadingWidgets, setLoadingWidgets] = useState(true)
   const [activePageId, setActivePageId] = useState<string>('')
@@ -5227,6 +5103,31 @@ export function ReportDashboardForm({
     load()
     return () => { cancelled = true }
   }, [selectedStructureId, schemaName])
+
+  useEffect(() => {
+    setPhotoDescriptions(new Map())
+    if (!a3Mode) return
+    const gallery = widgets.find(widget => widget.widget_id === 'WGT-044')
+    if (!gallery) return
+    const content = getContent(gallery.widget_ast ?? {})
+    const photos = content.photos ?? content.images ?? content.items
+    if (!Array.isArray(photos)) return
+    const urls = [...new Set(photos.map(photo => photoStorageUrl(photoFileUrl(photo))).filter(url => /^https?:\/\//i.test(url)))]
+    if (!urls.length) return
+    const controller = new AbortController()
+    void (async () => {
+      const { data } = await schemaClient(schemaName).from('p6forms_photoupload')
+        .select('imageurl, description').in('imageurl', urls)
+        .returns<{ imageurl: string; description: string | null }[]>().abortSignal(controller.signal)
+      if (controller.signal.aborted || !data) return
+      const descriptions = new Map<string, string>()
+      for (const photo of data) {
+        if (photo.imageurl && photo.description?.trim()) descriptions.set(photo.imageurl, photo.description.trim())
+      }
+      setPhotoDescriptions(descriptions)
+    })()
+    return () => controller.abort()
+  }, [a3Mode, schemaName, widgets])
 
   // Parsed once per structure instead of re-deriving pages on every render
   const pages = useMemo<StructurePlanPage[]>(() => {
@@ -5381,8 +5282,15 @@ export function ReportDashboardForm({
           <p className="text-xs text-gray-400 italic p-6">No dashboard structure available.</p>
         ) : (
           <div className="a3-print-root">
-            <A3WeeklyDashboardPage structure={selectedStructure} widgets={widgets} />
-            <A3PrintDashboardPage structure={selectedStructure} widgets={widgets} />
+            <A3SelectionsContext.Provider value={{
+              kpis: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:kpis`),
+              trades: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:trades`),
+            }}>
+              <A3PhotoDescriptions.Provider value={photoDescriptions}>
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} />
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} print />
+              </A3PhotoDescriptions.Provider>
+            </A3SelectionsContext.Provider>
           </div>
         )}
       </div>

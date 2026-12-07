@@ -781,3 +781,43 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 .a3-trades .a3-percent-row { display: grid; grid-template-columns: 1fr 34px; gap: 4px; align-items: center; }
 .a3-trades .a3-percent-row .a3-trade-track { width: 100%; }
 .a3-trade-percent > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.a3-mockup .a3-heading { border-radius: 5px; }
+.a3-mockup .dashboard-panel { border-top: 2px solid #8171e9; }
+.a3-mockup .a3-widget-pair { flex-direction: row; }
+.a3-mockup .a3-widget-pair .a3-widget-stack-item { min-width: 0; }
+.a3-mockup .a3-widget-pair .border-t { display: none; }
+.a3-screen-page.a3-mockup { width: 100%; }
+.a3-screen-page.a3-mockup .a3-region-grid { height: auto; }
+.a3-screen-page.a3-mockup .a3-widget-slot { display: flex; flex-direction: column; }
+.a3-screen-page.a3-mockup .a3-widget-slot > * { flex: 1; min-height: 0; }
+.a3-ai-indicator { display: inline-block; width: 1em; height: 1em; margin-inline-start: .35em; vertical-align: -.1em; }
+.a3-photo-grid img { border-radius: 4px; object-fit: cover; }
+.a3-photo-grid figcaption { overflow-wrap: anywhere; line-height: 1.25; padding-top: 2px; }
+.a3-photo-grid figcaption span { display: block; color: var(--design-text-secondary, #64748b); }
+.a3-screen-page .a3-photo-grid figcaption { font-size: 10px; }
+
+@media screen and (max-width: 1050px) {
+  .a3-screen-page.a3-mockup .a3-region-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-rows: none !important;
+    grid-auto-rows: minmax(240px, auto);
+  }
+  .a3-screen-page.a3-mockup .dashboard-panel { grid-area: auto !important; }
+}
+
+@media screen and (max-width: 650px) {
+  .a3-screen-page.a3-mockup .a3-region-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+.a3-mockup [data-report-region="mockup-0"] .a3-widget-stack-item:first-child { flex: 2; }
+.a3-progress-overview { display: flex; flex-direction: column; justify-content: space-evenly; height: 100%; gap: 3px; }
+.a3-progress-values { display: flex; align-items: end; flex-wrap: wrap; gap: 4px 12px; }
+.a3-progress-values > div { display: grid; }
+.a3-progress-values span, .a3-progress-values small, .a3-progress-meter, .a3-progress-duration { font-size: 8px; }
+.a3-progress-values strong { font-size: clamp(12px, 1.5vw, 20px); line-height: 1.1; }
+.a3-progress-values small { background: #eeebfa; border-radius: 3px; padding: 2px 4px; }
+.a3-progress-meter { display: grid; grid-template-columns: 32px 1fr; gap: 5px; align-items: center; }
+.a3-duration-segments { display: flex; height: 4px; gap: 2px; margin-top: 3px; }
+.a3-duration-segments > span { background: #ddd9ee; border-radius: 3px; }
+.a3-duration-segments > span:first-child { background: #8171e9; }

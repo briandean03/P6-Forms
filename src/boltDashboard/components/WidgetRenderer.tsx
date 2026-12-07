@@ -279,7 +279,7 @@ function CategoryLabel(field: string, categoryLabelField?: string) {
 
 // WGT-038/039/040 share one KPI selection, picked via pills in WGT-038.
 // Rows in all three carry kpi_key (unique per KPI+unit) plus kpi_name/kpi_label.
-const kpiNameOf = (r: Rec): string => String(r.kpi_key ?? r.kpi_name ?? r.kpi_label ?? r.kpi ?? r.label ?? r.key ?? "");
+
 
 export function WidgetRenderer({
   theme,
@@ -2001,7 +2001,7 @@ export function WidgetRenderer({
   );
 }
 
-import { readStoredStrings, writeStoredStrings, useDashboardStorage } from "@/boltDashboard/utils/storedSelection";
+import { defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf, writeStoredStrings, useDashboardStorage } from "@/boltDashboard/utils/storedSelection";
 
 
 function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
@@ -2029,9 +2029,8 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
   const fmt = (t: number) =>
     new Date(t).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 
-  const allTrades = Array.from(new Set(data.map((r) => String(r.trade_code ?? r.row_id ?? "")))).filter(Boolean);
-  const DEFAULT_TRADES = ["ST", "MS", "PS", "PL", "TL", "FC", "CW", "WD", "HV", "EL"];
-  const active = selectedTrades ?? DEFAULT_TRADES.filter((t) => allTrades.includes(t));
+  const allTrades = Array.from(new Set(data.map((r) => tradeCodeOf(r)))).filter(Boolean);
+  const active = selectedTrades ?? defaultTradeCodes.filter((t) => allTrades.includes(t));
 
   return (
     <div className="flex flex-col gap-3">
@@ -2041,11 +2040,12 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
         </span>
         {allTrades.map((code) => {
           const on = active.includes(code);
-          const label = String(data.find((r) => String(r.trade_code ?? r.row_id ?? "") === code)?.trade_label ?? code);
+          const label = String(data.find((r) => tradeCodeOf(r) === code)?.trade_label ?? code);
           return (
             <button
               key={code}
               type="button"
+              aria-pressed={on}
               onClick={() => toggle(code)}
               className="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors"
               style={{
@@ -2062,7 +2062,7 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
       </div>
       <div className="flex flex-col gap-2 overflow-x-auto">
         <div className="flex flex-col gap-2 min-w-[560px]">
-          {data.filter((r) => active.includes(String(r.trade_code ?? r.row_id ?? ""))).map((row) => {
+          {data.filter((r) => active.includes(tradeCodeOf(r))).map((row) => {
             const ps = row.planned_start ? new Date(String(row.planned_start)).getTime() : start;
             const pf = row.planned_finish ? new Date(String(row.planned_finish)).getTime() : end;
             const as = row.actual_start ? new Date(String(row.actual_start)).getTime() : null;
