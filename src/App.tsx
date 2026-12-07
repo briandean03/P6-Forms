@@ -445,6 +445,9 @@ function App() {
             projectTextId={projectTextId}
             schemaName={selectedSchemaName}
             a3Mode={true}
+            projectName={selectedProject?.projectname}
+            projectStartDate={selectedProject?.startdate}
+            projectFinishDate={selectedProject?.enddate}
           />
         )
       case 'safetystatistics':

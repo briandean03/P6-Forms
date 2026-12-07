@@ -1,5 +1,5 @@
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
-import { a3MockupSlots, isAiGeneratedWidget, reportPhotoCaption } from '@/lib/a3ReportPresentation'
+import { a3MockupWidgetIds, findMetric, isAiGeneratedWidget, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -34,7 +34,6 @@ interface A3Region {
   row_span: number
   widget_ids: string[]
   presentation_mode: string
-  sideBySide?: boolean
   band?: string
   grid_column?: number
   grid_row?: number
@@ -4792,12 +4791,517 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   return <WidgetInner widget={widget} />
 }
 
+// ── A3 mockup sheet ───────────────────────────────────────────────────────────
+// Layout follows A3_size_WR_new_design.docx: a header band, a summary band
+// (overall progress card + KPI tiles), a detail band (trades, phase/weekly,
+// engineering, manpower) and an analysis band (KPI pair, risks, photographs).
+// The sheet is a fixed 420 × 297 mm canvas (1587 × 1123 CSS px) so the screen
+// preview is a scaled copy of exactly what prints.
+const A3_SHEET_W = 1587
+const A3_SHEET_H = 1123
+
+type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null }
+
+const fmtDay = (value: string | Date | null | undefined) => {
+  if (!value) return ''
+  const date = typeof value === 'string' ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value) : value
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+const fmtMoney = (value: unknown) => {
+  const n = numeric(value)
+  return n == null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+const fmtCount = (value: unknown) => {
+  const n = numeric(value)
+  return n == null ? '—' : Math.round(n).toLocaleString('en-US')
+}
+function metricText(metric: Metric | undefined, decimals = 2): string {
+  if (!metric) return '—'
+  const shown = metric.display_value ?? metric.value_display
+  if (shown != null && shown !== '') return String(shown)
+  const value = metric.value
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return fmtDay(value.slice(0, 10))
+  const n = numeric(value)
+  const unit = metric.unit == null || metric.unit === 'count' ? '' : String(metric.unit)
+  if (n == null) return value == null || value === '' ? '—' : String(value)
+  return `${fmtNum(n, decimals)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`
+}
+const widgetContent = (widget: DashboardWidget | undefined) => {
+  const content = getContent(widget?.widget_ast ?? {})
+  const nested = content.chart as Record<string, unknown> | undefined
+  return nested ? { ...content, ...nested } : content
+}
+const contentRows = (content: Record<string, unknown>, ...keys: string[]) => {
+  for (const key of keys) if (Array.isArray(content[key]) && (content[key] as unknown[]).length) return content[key] as Record<string, unknown>[]
+  return [] as Record<string, unknown>[]
+}
+
+function A3Card({ title, widget, widgetId, accent, className = '', region, children }: {
+  title: string; widget?: DashboardWidget; widgetId?: string; accent?: string; className?: string; region: string; children: React.ReactNode
+}) {
+  return <section className={`a3m-card ${accent ? 'a3m-card-accent' : ''} ${className}`} data-report-region={region}
+    style={accent ? { '--a3m-accent': accent } as React.CSSProperties : undefined}>
+    <header className="a3m-card-title">
+      <h3>{title}{widget && <AiStars widget={widget} />}</h3>
+      {widgetId && <span className="a3m-widget-id">{widgetId}</span>}
+    </header>
+    <div className="a3m-card-body" data-widget-body>{children}</div>
+  </section>
+}
+
+function A3Tile({ label, value, line, note, color, widget, region, className = '', children }: {
+  label: string; value: React.ReactNode; line?: React.ReactNode; note?: React.ReactNode; color: string
+  widget?: DashboardWidget; region: string; className?: string; children?: React.ReactNode
+}) {
+  return <div className={`a3m-tile ${className}`} data-report-region={region} style={{ '--a3m-tile': color } as React.CSSProperties}>
+    <span className="a3m-tile-label">{label}{widget && <AiStars widget={widget} />}</span>
+    <strong className="a3m-tile-value">{value}</strong>
+    {line && <span className="a3m-tile-line">{line}</span>}
+    {note && <span className="a3m-tile-note">{note}</span>}
+    {children}
+  </div>
+}
+
+const A3_MOCK_COLORS = {
+  planned: '#5741df', plannedSoft: '#a99ee8', actual: '#4f9a78', actualSoft: '#8fcab3',
+  engineering: '#c97a4a', quality: '#c9973a', safety: '#c96b55', neutral: '#6b7280', critical: '#c4584a',
+}
+
+function A3OverallProgress({ progress, schedule, project, dataDate }: {
+  progress?: DashboardWidget; schedule?: DashboardWidget; project: A3ProjectInfo; dataDate: string
+}) {
+  const metrics = widgetMetrics(widgetContent(progress))
+  const planned = findMetric(metrics, /cumulative_planned_progress|overall_planned_progress/)
+  const actual = findMetric(metrics, /cumulative_actual_progress|overall_actual_progress/)
+  const variance = findMetric(metrics, /planned_vs_actual_variance|progress_variance/)
+  const duration = findMetric(metrics, /project_duration/)
+  const segments = contentRows(designObject(duration?.duration_bar), 'segments')
+  const elapsed = numeric(segments.find(s => /elapsed/i.test(String(s.key ?? s.label)))?.value) ?? numeric(segments[0]?.value)
+  const totalDays = segments.reduce((sum, s) => sum + (numeric(s.value) ?? 0), 0)
+  const scheduleMetrics = widgetMetrics(widgetContent(schedule))
+  const scheduleCards = [
+    { label: 'Forecast Completion', metric: findMetric(scheduleMetrics, /forecast_completion|forecast_finish/, /forecast/i) },
+    { label: 'Current Delay', metric: findMetric(scheduleMetrics, /project_delay|current_delay/, /delay/i) },
+    { label: 'Schedule Status', metric: findMetric(scheduleMetrics, /schedule_status/, /status/i) },
+  ]
+  const pct = (metric?: Metric) => numeric(metric?.value)
+  const pctText = (metric?: Metric) => metric && metric.unit == null && metric.display_value == null && metric.value_display == null && pct(metric) != null
+    ? `${fmtNum(pct(metric), 2)}%` : metricText(metric)
+  const varianceValue = numeric(variance?.value)
+  const durationText = duration?.display_value ?? duration?.value_display ?? (elapsed != null && totalDays ? `${fmtCount(elapsed)} of ${fmtCount(totalDays)} days elapsed` : null)
+  return <A3Card title="Overall Progress & Schedule" region="overall-progress" accent={A3_MOCK_COLORS.planned} widget={progress} className="a3m-overall">
+    <div className="a3m-progress-head">
+      {[{ label: 'Planned', metric: planned, color: A3_MOCK_COLORS.planned }, { label: 'Actual', metric: actual, color: A3_MOCK_COLORS.actual }].map(({ label, metric, color }) =>
+        <div key={label} className="a3m-progress-value"><span>{label}</span><strong style={{ color }}>{pctText(metric)}</strong></div>)}
+      {variance && <span className={`a3m-variance ${varianceValue != null && varianceValue < 0 ? 'is-negative' : ''}`}>
+        {variance.display_value != null ? String(variance.display_value) : `${varianceValue != null && varianceValue > 0 ? '+' : ''}${fmtNum(varianceValue, 2)} pp`}
+      </span>}
+    </div>
+    <div className="a3m-progress-bars">
+      {[{ label: 'Plan', metric: planned, color: A3_MOCK_COLORS.planned }, { label: 'Act', metric: actual, color: A3_MOCK_COLORS.actual }].map(({ label, metric, color }) =>
+        <div key={label}><span>{label}</span><i><b style={{ width: `${Math.max(0, Math.min(100, pct(metric) ?? 0))}%`, background: color }} /></i><em style={{ color }}>{pctText(metric)}</em></div>)}
+    </div>
+    {(durationText || segments.length > 0) && <div className="a3m-duration">
+      <div className="a3m-duration-title"><strong>Project duration{durationText && ` — ${durationText}`}</strong></div>
+      {totalDays > 0 && elapsed != null && <i><b style={{ width: `${Math.min(100, elapsed / totalDays * 100)}%` }} /></i>}
+      <div className="a3m-duration-axis"><span>{fmtDay(project.startDate) || 'Start'}</span><span>Data Date {fmtDay(dataDate)}</span><span>Finish {fmtDay(project.finishDate)}</span></div>
+    </div>}
+    <div className="a3m-schedule">
+      {scheduleCards.map(({ label, metric }) => <div key={label}><span>{label}</span><strong>{metricText(metric, 0)}</strong></div>)}
+      {schedule && <AiStars widget={schedule} />}
+    </div>
+  </A3Card>
+}
+
+function A3SummaryTiles({ byId }: { byId: (id: string) => DashboardWidget | undefined }) {
+  const engineering = byId('WGT-005'), quality = byId('WGT-006'), manpower = byId('WGT-031'), payments = byId('WGT-042')
+  const critical = byId('WGT-017'), safety = byId('WGT-046'), handover = byId('WGT-051'), schedule = byId('WGT-003')
+
+  const eng = widgetMetrics(widgetContent(engineering))
+  const submitted = findMetric(eng, /submitted_to_data_?date/, /^submitted/i)
+  const total = findMetric(eng, /total_transmittals/)
+  const overdue = findMetric(eng, /overdue_not_submitted/, /overdue/i)
+
+  const qualityContent = widgetContent(quality)
+  const qualityMetrics = widgetMetrics(qualityContent)
+  const statusRows = [...contentRows(qualityContent, 'data'), ...qualityMetrics.flatMap(m => contentRows(m, 'data'))]
+  const statusCount = (pattern: RegExp) => {
+    const row = statusRows.find(r => pattern.test(String(r.status_label ?? r.status ?? r.status_code ?? r.label ?? '')))
+    return row ? numeric(row.count ?? row.value) : numeric(findMetric(qualityMetrics, pattern)?.value)
+  }
+  const openItems = statusCount(/^open/i), closedItems = statusCount(/clos/i)
+  const agedOpen = findMetric(qualityMetrics, /14|aged|overdue/i)
+
+  const manpowerMetrics = widgetMetrics(widgetContent(manpower))
+  const actualManpower = findMetric(manpowerMetrics, /^actual[ _-]?manpower$/i, /actual manpower/i)
+  const plannedManpower = findMetric(manpowerMetrics, /^planned[ _-]?manpower$/i, /planned manpower(?! variance)/i)
+
+  const paymentContent = widgetContent(payments)
+  const paymentRows = contentRows(paymentContent, 'rows', 'data', 'items')
+  const paymentTotals = designObject(paymentContent.column_totals ?? paymentContent.totals)
+  const amountKey = ['certified_amount', 'ipc_amount', 'payment_amount', 'paid_amount'].find(key => paymentTotals[key] != null || paymentRows.some(row => row[key] != null))
+  const paymentTotal = amountKey ? paymentTotals[amountKey] ?? paymentRows.reduce((sum, row) => sum + (numeric(row[amountKey]) ?? 0), 0) : null
+
+  const criticalRows = contentRows(widgetContent(critical), 'rows', 'activities', 'items', 'data')
+  const shownCritical = criticalRows.slice(0, 4)
+
+  const safetyMetrics = widgetMetrics(widgetContent(safety))
+  const safetyValue = (...patterns: RegExp[]) => fmtCount(findMetric(safetyMetrics, ...patterns)?.value)
+  const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
+  const manhours = findMetric(safetyMetrics, /man[ _-]?hours/i)
+
+  const handoverMetrics = widgetMetrics(widgetContent(handover))
+  const prerequisites = findMetric(handoverMetrics, /prerequisite/i)
+  const approved = findMetric(handoverMetrics, /^approved$/i)
+  const conditional = findMetric(handoverMetrics, /condition/i)
+  const outstanding = findMetric(handoverMetrics, /outstanding/i)
+
+  const eot = findMetric(widgetMetrics(widgetContent(schedule)), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
+    ?? findMetric(widgetMetrics(widgetContent(byId('WGT-002'))), /(^|_)eot(_|$)|extension_of_time/i, /\beot\b|extension of time/i)
+
+  return <div className="a3m-tiles">
+    <A3Tile region="tile-engineering" label="Overall Engineering" color={A3_MOCK_COLORS.engineering} widget={engineering}
+      value={submitted ? `${fmtCount(submitted.value)}${total ? ` of ${fmtCount(total.value)}` : ''} submitted` : 'Not reported'}
+      line={overdue && `${fmtCount(overdue.value)} overdue not submitted`} note="Transmittal submissions to data date" />
+    <A3Tile region="tile-quality" label="Overall Quality" color={A3_MOCK_COLORS.quality} widget={quality}
+      value={openItems != null ? `${fmtCount(openItems)} open items` : 'Not reported'}
+      line={closedItems != null && `${fmtCount(closedItems)} closed`} note={agedOpen && `${fmtCount(agedOpen.value)} open > 14 days`} />
+    <A3Tile region="tile-manpower" label="Actual Manpower" color={A3_MOCK_COLORS.actual} widget={manpower}
+      value={fmtCount(actualManpower?.value)} line="workers on site" note={plannedManpower && `${fmtCount(plannedManpower.value)} planned`} />
+    <A3Tile region="tile-payment" label="Total Payment to Date" color={A3_MOCK_COLORS.actual} widget={payments}
+      value={paymentTotal != null ? fmtMoney(paymentTotal) : 'Not reported'}
+      line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note="IPC amounts paid / certified" />
+    <A3Tile region="tile-critical" className="a3m-tile-critical" label="Critical Activities" color={A3_MOCK_COLORS.critical} widget={critical}
+      value={critical ? `${criticalRows.length} ${criticalRows.length === 1 ? 'activity' : 'activities'}` : 'Not reported'}>
+      {shownCritical.length > 0 && <ol className="a3m-critical-list">
+        {shownCritical.map((row, index) => <li key={index}>
+          <span>{String(row.activity_name ?? row.name ?? row.description ?? '')}</span>
+          {row.activity_id != null && <small>{String(row.activity_id)}</small>}
+        </li>)}
+      </ol>}
+      {criticalRows.length > shownCritical.length && <span className="a3m-tile-note">+{criticalRows.length - shownCritical.length} more in dashboard</span>}
+    </A3Tile>
+    <A3Tile region="tile-safety" label="Overall Safety" color={A3_MOCK_COLORS.safety} widget={safety}
+      value={safety ? `${safetyValue(/(^|_)lti(_|$)|lost[ _-]?time/i)} LTI / ${safetyValue(/fatal/i)} fatal` : 'Not reported'}
+      line={safety && `${safetyValue(/reportable/i)} reportable cases`}
+      note={ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : manhours ? `${fmtCount(manhours.value)} safe man-hours` : undefined} />
+    <A3Tile region="tile-handover" label="Authority Handover" color={A3_MOCK_COLORS.planned} widget={handover}
+      value={prerequisites ? `${fmtCount(approved?.value ?? 0)} of ${fmtCount(prerequisites.value)} approved` : 'Not reported'}
+      line={(conditional || outstanding) && [conditional && `${fmtCount(conditional.value)} with conditions`, outstanding && `${fmtCount(outstanding.value)} outstanding`].filter(Boolean).join(' · ')}
+      note="Prerequisite authority approvals" />
+    <A3Tile region="tile-eot" label="EOT Approved" color={A3_MOCK_COLORS.neutral}
+      value={eot ? metricText(eot, 0) : 'Not reported'} note={eot ? undefined : 'No extension-of-time data in this reporting period'} />
+  </div>
+}
+
+function A3TradeProgress({ widget, dataDate }: { widget?: DashboardWidget; dataDate: string }) {
+  const { trades: selectedTrades } = useContext(A3SelectionsContext)
+  const content = widgetContent(widget)
+  const trades = contentRows(content, 'trades', 'data')
+  const defaultTrades = defaultTradeCodes.filter(code => trades.some(row => tradeCodeOf(row) === code))
+  const codes = selectedTrades ?? (defaultTrades.length ? defaultTrades : null)
+  const shown = codes ? codes.flatMap(code => trades.filter(row => tradeCodeOf(row) === code)) : trades
+  const limited = shown.slice(0, 10)
+  const axis = designObject(content.time_axis)
+  const time = (value: unknown) => value ? new Date(String(value)).getTime() : NaN
+  const start = time(axis.start), end = time(axis.end)
+  const timeline = Number.isFinite(start) && Number.isFinite(end) && end > start
+    && limited.some(row => row.planned_start || row.actual_start)
+  const position = (value: number) => Math.max(0, Math.min(100, (value - start) / (end - start) * 100))
+  const percent = (row: Record<string, unknown>, kind: 'planned' | 'actual') => {
+    const nested = designObject(row[kind])
+    return Math.max(0, Math.min(100, numeric(nested.cumulative_percent_complete ?? row[`trade_cumulative_${kind}_percent_complete`]) ?? 0))
+  }
+  const dataDateTime = time(dataDate)
+  const body = !widget || !trades.length ? <div className="a3-empty">No trade progress reported</div>
+    : !limited.length ? <div className="a3-empty">No selected trades for this report.</div>
+    : <div className="a3m-trades">
+      <div className="a3m-trades-head">
+        <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.plannedSoft }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
+        <span className="a3m-trades-pct-head">Actual / Planned</span>
+      </div>
+      {timeline && <div className="a3m-trade-row a3m-trades-axis"><span />
+        <span>{[start, (start + end) / 2, end].map(t => <span key={t}>{new Date(t).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' })}</span>)}</span><span /></div>}
+      {limited.map((row, index) => {
+        const ps = time(row.planned_start), pf = time(row.planned_finish), as = time(row.actual_start), af = time(row.actual_finish)
+        const bar = (kind: 'planned' | 'actual') => {
+          if (!timeline) return { left: 0, width: percent(row, kind) }
+          const from = kind === 'planned' ? ps : as
+          const to = kind === 'planned' ? pf : Number.isFinite(af) ? af : Math.min(Number.isFinite(dataDateTime) ? dataDateTime : end, end)
+          if (!Number.isFinite(from)) return null
+          return { left: position(from), width: Math.max(0.8, position(Number.isFinite(to) ? to : end) - position(from)) }
+        }
+        return <div className="a3m-trade-row" key={index}>
+          <span className="a3m-trade-code" title={String(row.trade_name ?? row.trade_label ?? '')}>{tradeCodeOf(row) || String(row.trade_name ?? row.trade_label ?? '')}</span>
+          <div className="a3m-trade-bars">
+            {(['planned', 'actual'] as const).map(kind => {
+              const geometry = bar(kind)
+              return <i key={kind}>{geometry && <b style={{ left: `${geometry.left}%`, width: `${geometry.width}%`, background: kind === 'planned' ? A3_MOCK_COLORS.plannedSoft : A3_MOCK_COLORS.actual }} />}</i>
+            })}
+            {timeline && Number.isFinite(dataDateTime) && <em className="a3m-trade-dd" style={{ left: `${position(dataDateTime)}%` }} />}
+          </div>
+          <span className="a3m-trade-pct"><strong>{Math.round(percent(row, 'actual'))}%</strong>/{Math.round(percent(row, 'planned'))}%</span>
+        </div>
+      })}
+      {shown.length > limited.length && <small className="a3m-more">+{shown.length - limited.length} more selected trades in dashboard</small>}
+    </div>
+  return <A3Card title="Progress by Trade" region="trade-progress" accent={A3_MOCK_COLORS.actual} widget={widget} className="a3m-trade-card">{body}</A3Card>
+}
+
+function A3SimpleTable({ columns, rows, numericFrom = 1, footer }: { columns: ColSpec[]; rows: Record<string, unknown>[]; numericFrom?: number; footer?: Record<string, unknown> }) {
+  const cell = (value: unknown) => typeof value === 'number' ? fmtNum(value, 1) : renderCellValue(value)
+  return <table className="a3m-table">
+    <thead><tr>{columns.map((col, i) => <th key={col.key} className={i >= numericFrom ? 'num' : undefined}>{col.label}</th>)}</tr></thead>
+    <tbody>{rows.map((row, r) => <tr key={r}>{columns.map((col, i) => <td key={col.key} className={i >= numericFrom ? 'num' : undefined} style={{ color: row[`__color_${col.key}`] as string | undefined }}>{cell(row[col.key])}</td>)}</tr>)}</tbody>
+    {footer && <tfoot><tr>{columns.map((col, i) => <td key={col.key} className={i >= numericFrom ? 'num' : undefined} style={{ color: footer[`__color_${col.key}`] as string | undefined }}>{cell(footer[col.key])}</td>)}</tr></tfoot>}
+  </table>
+}
+
+function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?: DashboardWidget }) {
+  const phaseContent = widgetContent(phase)
+  const phaseRows = contentRows(phaseContent, 'rows', 'data', 'items')
+  const phaseColumns = (phaseContent.columns ? toColSpecs(phaseContent.columns as unknown[]) : phaseRows[0] ? toColSpecs(Object.keys(phaseRows[0])) : []).slice(0, 3)
+  const weeklyContent = widgetContent(weekly)
+  const weeklyData = contentRows(weeklyContent, 'data').slice(-9)
+  const xKey = String(weeklyContent.category_field ?? weeklyContent.x_key ?? 'week_label')
+  const series = useNormalisedSeries(weeklyContent, xKey).slice(0, 2)
+  const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
+  return <section className="a3m-card a3m-stack" data-report-region="phase-weekly">
+    <div className="a3m-subsection a3m-phase" data-widget-body>
+      <header className="a3m-card-title a3m-card-title-plain"><h3>{phase?.widget_title ?? 'Progress by Phase'}{phase && <AiStars widget={phase} />}</h3>{phase && <span className="a3m-widget-id">{phase.widget_id}</span>}</header>
+      {phaseRows.length ? <A3SimpleTable columns={phaseColumns} rows={phaseRows.slice(0, 6)} /> : <div className="a3-empty">No phase progress reported</div>}
+    </div>
+    <div className="a3m-subsection a3m-weekly" data-widget-body>
+      <header className="a3m-card-title a3m-card-title-plain"><h3>{weekly?.widget_title ?? 'Weekly Planned vs Actual Progress'}{weekly && <AiStars widget={weekly} />}</h3>{weekly && <span className="a3m-widget-id">{weekly.widget_id}</span>}</header>
+      {weeklyData.length && series.length ? <div className="a3-chart a3m-chart">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+          <AreaChart data={weeklyData} margin={{ top: 12, right: 10, bottom: 0, left: -18 }}>
+            <CartesianGrid stroke="#ebe8f5" vertical={false} />
+            <XAxis dataKey={xKey} tick={{ fontSize: 8, fill: '#64748b' }} interval={0} tickMargin={3} height={16} />
+            <YAxis tick={{ fontSize: 8, fill: '#64748b' }} width={36} tickFormatter={fmtAxis} />
+            <Legend verticalAlign="top" height={16} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8, top: -4 }} />
+            {series.map((s, i) => <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={colors[i]} strokeWidth={1.8}
+              fill={colors[i]} fillOpacity={i === 0 ? 0.12 : 0} dot={{ r: 1.6, strokeWidth: 0, fill: colors[i] }} isAnimationActive={false}>
+              <LabelList dataKey={s.key} position="top" fontSize={7.5} fill={colors[i]} formatter={(v: unknown) => fmtNum(v, 1)} />
+            </Area>)}
+          </AreaChart>
+        </ResponsiveContainer>
+      </div> : <div className="a3-empty">No weekly progress reported</div>}
+    </div>
+  </section>
+}
+
+function A3EngineeringTable({ widget }: { widget?: DashboardWidget }) {
+  const rows = contentRows(widgetContent(widget), 'rows').filter(row => row.row_type === 'transmittal_type')
+  const tableRows = rows.map(row => {
+    const total = numeric(row.total_transmittals)
+    const statuses = ['A', 'B', 'C', 'D', 'UR'].map(key => numeric(row[key]))
+    const submitted = statuses.some(v => v != null) ? statuses.reduce<number>((sum, v) => sum + (v ?? 0), 0) : numeric(row.submitted)
+    const balance = total != null && submitted != null ? Math.max(0, total - submitted) : null
+    return {
+      type: String(row.label ?? row.transmittal_type_label ?? row.transmittal_type ?? row.row_id ?? ''),
+      total: total == null ? '—' : fmtCount(total), submitted: submitted == null ? '—' : fmtCount(submitted), balance: balance == null ? '—' : fmtCount(balance),
+      __color_submitted: A3_MOCK_COLORS.actual, __color_balance: balance ? A3_MOCK_COLORS.quality : undefined,
+      __total: total ?? 0, __submitted: submitted ?? 0, __balance: balance ?? 0,
+    }
+  })
+  const sum = (key: '__total' | '__submitted' | '__balance') => tableRows.reduce((acc, row) => acc + row[key], 0)
+  const columns: ColSpec[] = [
+    { key: 'type', label: 'Transmittal Type' }, { key: 'total', label: 'Total Transmittals' },
+    { key: 'submitted', label: 'Submitted' }, { key: 'balance', label: 'Balance to be Submitted' },
+  ]
+  return <A3Card title="Engineering Submissions Status by Transmittal Type" region="engineering" widget={widget} widgetId={widget?.widget_id ?? undefined} className="a3m-engineering">
+    {tableRows.length ? <A3SimpleTable columns={columns} rows={tableRows}
+      footer={{ type: 'Total', total: fmtCount(sum('__total')), submitted: fmtCount(sum('__submitted')), balance: fmtCount(sum('__balance')), __color_submitted: A3_MOCK_COLORS.actual, __color_balance: A3_MOCK_COLORS.quality }} />
+      : <div className="a3-empty">No engineering submissions reported</div>}
+  </A3Card>
+}
+
+function A3ManpowerTrades({ summary, resources }: { summary?: DashboardWidget; resources?: DashboardWidget }) {
+  const metrics = widgetMetrics(widgetContent(summary))
+  const actual = findMetric(metrics, /^actual[ _-]?manpower$/i, /actual manpower/i)
+  const planned = findMetric(metrics, /^planned[ _-]?manpower$/i, /planned manpower(?! variance)/i)
+  const variance = findMetric(metrics, /^manpower[ _-]?variance$/i, /manpower variance(?! %)/i)
+  const variancePct = findMetric(metrics, /variance[ _-]?(percent|pct|%)/i, /variance %/i)
+  const manhours = findMetric(metrics, /actual[ _-]?man[ _-]?hours/i, /man[ _-]?hours/i)
+  const cards = [
+    { label: 'Actual', metric: actual, note: 'workers on site', color: A3_MOCK_COLORS.actual },
+    { label: 'Planned', metric: planned, note: 'workers planned', color: A3_MOCK_COLORS.planned },
+    { label: 'Variance', metric: variance, note: variancePct ? metricText(variancePct, 1) : undefined, color: A3_MOCK_COLORS.safety },
+    { label: 'Manhours', metric: manhours, note: 'actual to date', color: '#1f2433' },
+  ].filter(card => card.metric)
+  const rows = contentRows(widgetContent(resources), 'data', 'rows')
+    .map(row => ({
+      name: String(row.resource_name ?? row.trade_name ?? row.label ?? row.category ?? ''),
+      planned: numeric(row.planned_manpower ?? row.planned) ?? 0,
+      actual: numeric(row.actual_manpower ?? row.actual) ?? 0,
+    }))
+    .sort((a, b) => (b.planned + b.actual) - (a.planned + a.actual))
+  const shown = rows.slice(0, 9)
+  const max = Math.max(1, ...shown.map(row => row.planned + row.actual))
+  return <A3Card title="Manpower — Major Trades" region="manpower" accent={A3_MOCK_COLORS.planned} widget={resources ?? summary} className="a3m-manpower">
+    {cards.length > 0 && <div className="a3m-manpower-cards">{cards.map(card => <div key={card.label}>
+      <span>{card.label}</span><strong style={{ color: card.color }}>{card.label === 'Manhours' || card.label === 'Variance' || card.label === 'Actual' || card.label === 'Planned' ? fmtCount(card.metric?.value) : metricText(card.metric)}</strong>
+      {card.note && <small>{card.note}</small>}
+    </div>)}</div>}
+    {shown.length ? <div className="a3m-resource-bars">
+      <span className="a3m-legend"><i style={{ background: A3_MOCK_COLORS.planned }} />Planned<i style={{ background: A3_MOCK_COLORS.actual }} />Actual</span>
+      {shown.map(row => <div key={row.name} className="a3m-resource-row">
+        <span>{row.name}</span>
+        <i><b style={{ width: `${row.planned / max * 100}%`, background: A3_MOCK_COLORS.plannedSoft }} /><b style={{ width: `${row.actual / max * 100}%`, background: A3_MOCK_COLORS.actual }} /></i>
+        <em><strong style={{ color: A3_MOCK_COLORS.planned }}>{fmtCount(row.planned)}</strong> / <strong style={{ color: A3_MOCK_COLORS.actual }}>{fmtCount(row.actual)}</strong></em>
+      </div>)}
+      {rows.length > shown.length && <small className="a3m-more">Top {shown.length} of {rows.length} trades by headcount</small>}
+    </div> : <div className="a3-empty">No manpower by trade reported</div>}
+  </A3Card>
+}
+
+function A3KpiChart({ widget, note }: { widget?: DashboardWidget; note?: string }) {
+  const { kpis } = useContext(A3SelectionsContext)
+  const content = widgetContent(widget)
+  const allRows = contentRows(content, 'data')
+  const rows = kpis !== null ? allRows.filter(row => kpis.includes(kpiNameOf(row))) : allRows
+  const xKey = String(content.category_field ?? 'kpi_key')
+  const series = useNormalisedSeries(content, xKey).slice(0, 2)
+  const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
+  const labels = new Map(rows.map(row => [String(row[xKey]), String(row.kpi_name ?? row.kpi_label ?? row[xKey])]))
+  const maxValue = Math.max(1, ...rows.flatMap(row => series.map(s => numeric(row[s.key]) ?? 0)))
+  const tick = (props: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
+    const x = Number(props.x ?? 0), y = Number(props.y ?? 0), payload = props.payload ?? {}
+    const text = labels.get(String(payload.value)) ?? String(payload.value)
+    const shown = text.length > 16 ? `${text.slice(0, 15)}…` : text
+    const label = <text x={x} y={y + 4} transform={`rotate(-90 ${x} ${y + 4})`} textAnchor="end" dominantBaseline="central" fontSize={7.5} fill="#475569">{shown}</text>
+    return shown === text ? label : <g><title>{text}</title>{label}</g>
+  }
+  return <A3Card title={widget?.widget_title ?? 'KPI Quantity'} region={`kpi-${widget?.widget_id ?? 'chart'}`} widget={widget} widgetId={widget?.widget_id ?? undefined} className="a3m-kpi-card">
+    {!widget || !allRows.length ? <div className="a3-empty">No KPI quantities reported</div>
+      : !rows.length ? <div className="a3-empty">No selected KPIs for this report.</div>
+      : <div className="a3-chart a3m-chart">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+          <BarChart data={rows} margin={{ top: 14, right: 6, bottom: 0, left: -8 }} barGap={1} barCategoryGap="22%">
+            <CartesianGrid stroke="#ebe8f5" vertical={false} />
+            <XAxis dataKey={xKey} interval={0} tick={tick} height={78} tickLine={false} />
+            <YAxis tick={{ fontSize: 8, fill: '#64748b' }} tickFormatter={fmtAxis} width={42} />
+            <Legend verticalAlign="top" height={18} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8.5, top: -6 }} />
+            {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} fill={colors[i]} maxBarSize={9} isAnimationActive={false}>
+              <LabelList dataKey={s.key} content={(props: { x?: unknown; y?: unknown; width?: unknown; value?: unknown; index?: number }) => {
+                const value = numeric(props.value)
+                if (value == null || props.index == null) return null
+                // Neighbouring values at a similar height would overprint: lift the second series' label.
+                const row = rows[props.index]
+                const other = numeric(row?.[series[1 - i]?.key ?? ''])
+                const lift = i === 1 && other != null && Math.abs(other - value) < maxValue * 0.09 ? 8 : 0
+                return <text x={Number(props.x) + Number(props.width) / 2} y={Number(props.y) - 2 - lift} textAnchor="middle" fontSize={6.5} fill={colors[i]}>{fmtAxis(value)}</text>
+              }} />
+            </Bar>)}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>}
+    {note && <p className="a3m-card-note">{note}</p>}
+  </A3Card>
+}
+
+function A3Risks({ widget }: { widget?: DashboardWidget }) {
+  const content = widgetContent(widget)
+  const rows = contentRows(content, 'rows', 'items', 'data')
+  const columns = toColSpecs((content.columns ?? (rows[0] ? Object.keys(rows[0]) : [])) as unknown[])
+  const titleKey = columns.find(col => /activity_name|title|risk|concern|name/i.test(col.key))?.key ?? columns[0]?.key
+  const detailKey = columns.find(col => col.key !== titleKey && /description|detail|narrative|impact|comment/i.test(col.key))?.key
+  // Five fit the panel; with a longer register keep room for the summary note.
+  const shown = rows.slice(0, rows.length > 5 ? 4 : 5)
+  return <A3Card title="Key Risks & Areas of Concern" region="risks" accent={A3_MOCK_COLORS.safety} widget={widget} className="a3m-risks">
+    {shown.length ? <ol className="a3m-risk-list">
+      {shown.map((row, index) => <li key={index} className={index === 0 ? 'is-first' : undefined}>
+        <span className="a3m-risk-no">{String(index + 1).padStart(2, '0')}</span>
+        <div>{titleKey && <strong>{renderCellValue(row[titleKey])}</strong>}{detailKey && <p title={renderCellValue(row[detailKey])}>{renderCellValue(row[detailKey])}</p>}</div>
+      </li>)}
+    </ol> : <div className="a3-empty">No risks or areas of concern reported</div>}
+    {rows.length > shown.length && <small className="a3m-more">{shown.length} of {rows.length} items · full register in dashboard</small>}
+  </A3Card>
+}
+
+function A3Photos({ widget }: { widget?: DashboardWidget }) {
+  const photoDescriptions = useContext(A3PhotoDescriptions)
+  const photos = contentRows(widgetContent(widget), 'photos', 'images', 'items').slice(0, 6)
+  const columns = photos.length > 4 ? 3 : 2
+  return <A3Card title="Progress Photographs" region="photos" widget={widget} className="a3m-photos">
+    {photos.length ? <div className="a3-photo-grid a3m-photo-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, '--a3m-photo-h': columns === 3 ? '60px' : '84px' } as React.CSSProperties}>
+      {photos.map((photo, index) => {
+        const url = photoFileUrl(photo)
+        const caption = photoDescriptions.get(photoStorageUrl(url)) ?? reportPhotoCaption(photo)
+        const rawDate = String(photo.photo_date_display ?? photo.photo_date ?? '')
+        const date = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? fmtDay(rawDate.slice(0, 10)) : rawDate
+        return <figure key={index}>
+          <img src={url} alt={caption === 'Caption unavailable' ? `Progress photograph ${index + 1}` : caption} />
+          <figcaption>{date && <span className="a3m-photo-date">{date}</span>}<span className="a3m-photo-caption">{caption}</span></figcaption>
+        </figure>
+      })}
+    </div> : <div className="a3-empty">No progress photographs this week</div>}
+  </A3Card>
+}
+
+function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, project }: {
+  widgetById: Record<string, DashboardWidget>; dataDate: string; weekNum: string | number; title: string; reportType: string; project: A3ProjectInfo
+}) {
+  const byId = (id: string) => widgetById[id]
+  const week = reportingWeek(dataDate)
+  const projectRange = project.startDate && project.finishDate ? `${fmtDay(project.startDate)} – ${fmtDay(project.finishDate)}` : ''
+  return <div className="a3-sheet">
+    <header className="a3m-header">
+      <div className="a3m-header-main">
+        <h1>{title}{weekNum !== '' && <span className="a3m-week">Week {weekNum}</span>}</h1>
+        <p>{reportType}{weekNum !== '' && ` — Week ${weekNum}`}{projectRange && ` · ${projectRange}`}</p>
+      </div>
+      <div className="a3m-header-meta">
+        {dataDate && <span className="a3m-date-pill">Data Date: <strong>{fmtDay(dataDate)}</strong></span>}
+        {week && <span className="a3m-period">Reporting week {weekNum} · {fmtDay(week.start)} – {fmtDay(week.end)}</span>}
+      </div>
+    </header>
+    <div className="a3m-band a3m-band-summary">
+      <A3OverallProgress progress={byId('WGT-002')} schedule={byId('WGT-003')} project={project} dataDate={dataDate} />
+      <A3SummaryTiles byId={byId} />
+    </div>
+    <div className="a3m-band a3m-band-detail">
+      <A3TradeProgress widget={byId('WGT-014')} dataDate={dataDate} />
+      <A3PhaseAndWeekly phase={byId('WGT-013')} weekly={byId('WGT-009')} />
+      <A3EngineeringTable widget={byId('WGT-025')} />
+      <A3ManpowerTrades summary={byId('WGT-031')} resources={byId('WGT-032') ?? byId('WGT-033')} />
+    </div>
+    <div className="a3m-band a3m-band-analysis">
+      <div className="a3m-kpi-pair">
+        <A3KpiChart widget={byId('WGT-039')} note="Cumulative quantity to data date (source units per KPI)" />
+        <A3KpiChart widget={byId('WGT-040')} />
+      </div>
+      <A3Risks widget={byId('WGT-021')} />
+      <A3Photos widget={byId('WGT-044')} />
+    </div>
+  </div>
+}
+
+// Scales the fixed A3 canvas to the available preview width.
+function A3ScaledPreview({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const scale = width ? width / A3_SHEET_W : 0
+  return <div ref={ref} className="a3-screen-page a3-sheet-preview" style={{ height: scale ? A3_SHEET_H * scale : undefined }}>
+    {scale > 0 && <div className="a3-sheet-scale" style={{ transform: `scale(${scale})` }}>{children}</div>}
+  </div>
+}
+
 type A3PageProps = {
   structure: DashboardStructure
   widgets: DashboardWidget[]
+  project?: A3ProjectInfo
 }
 
-function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { print?: boolean }) {
+function A3DashboardPage({ structure, widgets, project = {}, print = false }: A3PageProps & { print?: boolean }) {
   const tok = useContext(DesignContext)
   const isPrinting = usePrintMode()
 
@@ -4818,20 +5322,10 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
     return m
   }, [widgets])
 
-  const mockupRegions = a3MockupSlots.flatMap((slot, index) => {
-    const widgetIds: string[] = slot.ids.filter(id => widgetById[id])
-    if (!widgetIds.length && 'fallbackId' in slot && widgetById[slot.fallbackId]) widgetIds.push(slot.fallbackId)
-    if (!widgetIds.length) return []
-    return [{
-      region_id: `mockup-${index}`, title: slot.title, widget_ids: widgetIds,
-      region_order: index, column_span: slot.span, row_span: 1, grid_column: slot.column,
-      global_grid_row: slot.row + 1, height_mm: slot.row === 1 ? 74 : 94,
-      presentation_mode: '', sideBySide: 'sideBySide' in slot && slot.sideBySide,
-    }]
-  })
   // Sparse historical reports may only have their original configured regions.
-  const useMockup = mockupRegions.length > 1 || !storedRegions.length
-  const regions: A3Region[] = useMockup ? mockupRegions : storedRegions
+  const mockupWidgetCount = a3MockupWidgetIds.filter(id => widgetById[id]).length
+  const useMockup = mockupWidgetCount > 1 || !storedRegions.length
+  const regions: A3Region[] = storedRegions
 
   // Keep the screen as lightweight as before: mount compact charts only for
   // the print lifecycle. The stable shell lets preparePrint flush their mount.
@@ -4841,6 +5335,16 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
   const weekNum  = ctx?.week_num  ?? structure.week_num  ?? ''
   const title    = ctx?.dashboard_title ?? structure.dashboard_title ?? 'Weekly Project Dashboard'
   const reportType = ctx?.report_type ?? 'Weekly Progress Report'
+
+  if (useMockup) {
+    const sheet = <A3MockupSheet widgetById={widgetById} dataDate={dataDate} weekNum={weekNum}
+      title={project.name || title} reportType={reportType} project={project} />
+    return <CompactContext.Provider value={true}>
+      {print
+        ? <div className="a3-page a3-print-sheet a3-sheet-page" style={{ height: 'var(--a3-sheet-height, 297mm)' }}>{sheet}</div>
+        : <A3ScaledPreview>{sheet}</A3ScaledPreview>}
+    </CompactContext.Provider>
+  }
 
   const layoutRows: number[] = []
   const placements = regions.map(region => {
@@ -4889,7 +5393,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
         On screen this renders as a normal scrollable preview.
       */}
       <div
-        className={print ? 'a3-page a3-print-sheet a3-mockup' : 'a3-screen-page a3-mockup'}
+        className={print ? 'a3-page a3-print-sheet' : 'a3-screen-page'}
         style={{ background: tok('canvas', '#f1f5f9'), padding: '3mm', height: print ? 'var(--a3-sheet-height, 297mm)' : undefined, display: 'flex', flexDirection: 'column' }}
       >
         {/* ── Header bar ──────────────────────────────────────────────────────── */}
@@ -4925,7 +5429,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
             </p>
           ) : (
             <div className="a3-region-grid grid gap-2" style={{
-              gridTemplateColumns: `repeat(${useMockup ? 24 : 12}, minmax(0, 1fr))`,
+              gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
               gridTemplateRows: `repeat(${layoutRows.length}, auto)`,
             }}>
               {regions.map((region, ri) => {
@@ -4964,7 +5468,7 @@ function A3DashboardPage({ structure, widgets, print = false }: A3PageProps & { 
                         } />
                       </div>
                     ) : (
-                      <div className={`a3-widget-stack${region.sideBySide ? ' a3-widget-pair' : ''}`}>
+                      <div className="a3-widget-stack">
                         {regionWidgets.map((w, wi) => (
                           <div key={w.widget_id ?? wi} data-widget-body className="a3-widget-slot a3-widget-stack-item">
                             {w.widget_title && (
@@ -5064,13 +5568,21 @@ export function ReportDashboardForm({
   projectTextId,
   schemaName,
   a3Mode = false,
+  projectName,
+  projectStartDate,
+  projectFinishDate,
 }: {
   projectId: string
   projectTextId: string
   schemaName: string
   a3Mode?: boolean
+  projectName?: string | null
+  projectStartDate?: string | null
+  projectFinishDate?: string | null
 }) {
   void projectId
+  const project = useMemo<A3ProjectInfo>(() => ({ name: projectName, startDate: projectStartDate, finishDate: projectFinishDate }),
+    [projectName, projectStartDate, projectFinishDate])
 
   const [structures, setStructures] = useState<DashboardStructure[]>([])
   const [loadingStructures, setLoadingStructures] = useState(true)
@@ -5370,8 +5882,8 @@ export function ReportDashboardForm({
               trades: readStoredStrings(`${dashboardStorageKey(schemaName, projectTextId)}:trades`),
             }}>
               <A3PhotoDescriptions.Provider value={photoDescriptions}>
-                <A3DashboardPage structure={selectedStructure} widgets={widgets} />
-                <A3DashboardPage structure={selectedStructure} widgets={widgets} print />
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={project} />
+                <A3DashboardPage structure={selectedStructure} widgets={widgets} project={project} print />
               </A3PhotoDescriptions.Provider>
             </A3SelectionsContext.Provider>
           </div>
