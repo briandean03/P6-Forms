@@ -128,7 +128,7 @@ function buildWidgets(scenario: Scenario) {
     } } },
     { widget_id: 'WGT-013', widget_title: 'Progress by Phase', widget_type: 'data_table', widget_ast: { content: {
       columns: [{ key: 'phase', label: 'Phase' }, { key: 'planned', label: 'Planned Progress %' }, { key: 'actual', label: 'Actual Progress %' }],
-      rows: [['Authorities', 41.2, 38.7], ['Construction', 33.5, 33.9], ['Engineering', 71.8, 69.4], ['Testing & Commissioning', 0, 0], ['General', 52.0, 52.0], ['Handover', 0, 0], ['  Unassigned  ', 90, 80]].map(([phase, planned, actual]) => ({ phase, planned, actual })),
+      rows: [['AUH', 41.2, 38.7], ['CN', 33.5, 33.9], ['EN', 71.8, 69.4], ['FTC', 0, 0], ['GN', 52.0, 52.0], ['HO', 0, 0], ['  Unassigned  ', 90, 80]].map(([phase, planned, actual]) => ({ phase, planned, actual })),
     } } },
     { widget_id: 'WGT-009', widget_title: 'Weekly Planned vs Actual Progress', widget_type: 'grouped_bar_chart', widget_ast: { content: {
       category_field: 'week_label', series: [{ value_field: 'planned', name: 'Weekly Planned Progress' }, { value_field: 'actual', name: 'Weekly Actual Progress' }],
@@ -286,6 +286,8 @@ test('Print report exports the selected online week and all selected trades on o
     await page.emulateMedia({ media: 'print' })
     await expect(page.locator('.bolt-dashboard')).toBeHidden()
     await expect(page.locator('.a3-print-sheet .a3-sheet')).toBeVisible()
+    await expect(page.locator('.a3-print-sheet .a3m-weekly').getByText(/^W\d+$/))
+      .toHaveText(Array.from({ length: 9 }, (_, i) => `W${49 + i}`))
     await page.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true })
     await page.emulateMedia({ media: 'screen' })
   })
@@ -373,6 +375,8 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     }
     if (/unassigned/i.test(sheet.textContent ?? '')) problems.push('unassigned entry shown')
     const tradeId = sheet.querySelector('.a3m-trade-card .a3m-widget-id')?.textContent
+    const weeklyTicks = [...sheet.querySelectorAll('.a3m-weekly svg text')].map(tick => tick.textContent).filter(text => /^W\d+$/.test(text ?? ''))
+    const weeklyLabels = [...sheet.querySelectorAll('.a3m-weekly .recharts-label-list text')].map(label => label.textContent)
     const phases = [...sheet.querySelectorAll('.a3m-phase tbody tr td:first-child')].map(cell => cell.textContent)
     const durationMarker = sheet.querySelector('.a3m-duration-axis span:nth-child(2)')?.textContent
     for (const box of sheet.querySelectorAll('.a3m-card, .a3m-tile, .a3m-risk-list li')) {
@@ -388,7 +392,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
     const tileText = (id: string) => (sheet.querySelector<HTMLElement>(`[data-report-region="${id}"]`)?.innerText ?? '').replace(/\s+/g, ' ').trim()
     const tiles = Object.fromEntries(['tile-engineering', 'tile-quality', 'tile-safety', 'tile-critical'].map(id => [id, tileText(id)]))
     const handoverCards = [...sheet.querySelectorAll('[data-report-region="tile-handover"] .a3m-kpi-mini')].map(card => card.textContent?.replace(/\s+/g, ' ').trim())
-    return { problems, captions, kpiCharts, kpiCategories, kpiBars, trades, tradeDates, dateHeadings, tradeId, phases, durationMarker, stars, durationShare, handoverCards, tiles }
+    return { problems, captions, kpiCharts, kpiCategories, kpiBars, trades, tradeDates, dateHeadings, tradeId, phases, weeklyTicks, weeklyLabels, durationMarker, stars, durationShare, handoverCards, tiles }
   })
   expect(report.problems).toEqual([])
   expect(report.captions).toHaveLength(scenario.photos)
@@ -408,6 +412,9 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   expect(report.dateHeadings).toEqual(['Planned start', 'Planned finish'])
   expect(report.tradeDates).toEqual(['1 Jun 25', '30 Nov 26'])
   expect(report.tradeId).toBe('WGT-014')
+  expect(report.weeklyTicks).toEqual(Array.from({ length: 9 }, (_, i) => `W${50 + i}`))
+  expect(report.weeklyLabels).toContain('1.20')
+  expect(report.weeklyLabels.filter(Boolean).every(label => /^\d+\.\d{2}$/.test(label ?? ''))).toBe(true)
   expect(report.phases).toEqual(['General', 'Engineering', 'Construction', 'Handover', 'Authorities', 'Testing & Commissioning'])
   expect(report.durationMarker).toMatch(/^As of 11 Oct 2026$/)
   expect(report.stars).toEqual(['risks'])

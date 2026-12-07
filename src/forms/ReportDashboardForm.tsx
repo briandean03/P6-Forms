@@ -5128,8 +5128,13 @@ function A3SimpleTable({ columns, rows, numericFrom = 1, footer }: { columns: Co
   </table>
 }
 
+const A3_PHASE_NAMES: Record<string, string> = {
+  GN: 'General', EN: 'Engineering', CN: 'Construction', HO: 'Handover',
+  AUH: 'Authorities', FTC: 'Testing & Commissioning',
+}
+
 function orderA3Phases(rows: Record<string, unknown>[]) {
-  const phaseOrder = ['GN', 'EN', 'CN', 'HO', 'AUH', 'FTC']
+  const phaseOrder = Object.keys(A3_PHASE_NAMES)
   const phaseCodes: Record<string, string> = {
     GENERAL: 'GN', ENGINEERING: 'EN', CONSTRUCTION: 'CN', HANDOVER: 'HO',
     AUTHORITIES: 'AUH', 'AUTHORITY APPROVALS': 'AUH', 'TESTING & COMMISSIONING': 'FTC', 'TESTING AND COMMISSIONING': 'FTC',
@@ -5142,19 +5147,46 @@ function orderA3Phases(rows: Record<string, unknown>[]) {
   return [...rows].sort((a, b) => phaseRank(a) - phaseRank(b))
 }
 
-function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?: DashboardWidget }) {
+function A3PhaseAndWeekly({ phase, weekly, weekNum, dataDate }: {
+  phase?: DashboardWidget; weekly?: DashboardWidget; weekNum: string | number; dataDate: string
+}) {
   const phaseContent = widgetContent(phase)
   const phaseRows = orderA3Phases(contentRows(phaseContent, 'rows', 'data', 'items'))
   const phaseColumns = (phaseContent.columns ? toColSpecs(phaseContent.columns as unknown[]) : phaseRows[0] ? toColSpecs(Object.keys(phaseRows[0])) : []).slice(0, 3)
+  const phaseKey = phaseColumns.find(column => /^phase(?:[ _](?:code|name|label))?$/i.test(column.key))?.key
+  const namedPhaseRows = phaseKey ? phaseRows.map(row => {
+    const phase = String(row.phase_name || row[phaseKey] || row.phase_code || '').trim()
+    return { ...row, [phaseKey]: A3_PHASE_NAMES[phase.toUpperCase()] ?? phase }
+  }) : phaseRows
   const weeklyContent = widgetContent(weekly)
-  const weeklyData = contentRows(weeklyContent, 'data').slice(-9)
   const xKey = String(weeklyContent.category_field ?? weeklyContent.x_key ?? 'week_label')
+  const weeklyRows = contentRows(weeklyContent, 'data')
+  const reportWeek = numeric(weekNum)
+  const reportDate = Date.parse(dataDate)
+  const rowsByWeek = new Map<number, Record<string, unknown>>()
+  for (const row of weeklyRows) {
+    const label = String(row.week_label ?? row[xKey] ?? '').trim()
+    const labelWeek = /^W(?:eek)?\s*(\d+)$/i.exec(label)?.[1]
+    const periodEnd = Date.parse(String(row.period_end ?? row[xKey] ?? ''))
+    const week = numeric(row.week_num) ?? numeric(labelWeek) ?? numeric(row[xKey])
+      ?? (reportWeek != null && Number.isFinite(reportDate) && Number.isFinite(periodEnd)
+        ? reportWeek + Math.round((periodEnd - reportDate) / (7 * 24 * 60 * 60 * 1000))
+        : null)
+    if (week != null && Number.isInteger(week)) rowsByWeek.set(week, row)
+  }
+  const firstWeek = reportWeek == null ? null : Math.max(1, reportWeek - 6)
+  const weeklyData = firstWeek != null && reportWeek != null && rowsByWeek.size
+    ? Array.from({ length: reportWeek + 3 - firstWeek }, (_, index) => {
+      const week = firstWeek + index
+      return { ...rowsByWeek.get(week), a3_week_label: `W${week}` }
+    })
+    : []
   const series = useNormalisedSeries(weeklyContent, xKey).slice(0, 2)
   const colors = [A3_MOCK_COLORS.planned, A3_MOCK_COLORS.actualSoft]
   return <section className="a3m-card a3m-stack" data-report-region="phase-weekly">
     <div className="a3m-subsection a3m-phase" data-widget-body>
       <header className="a3m-card-title a3m-card-title-plain"><h3>{phase?.widget_title ?? 'Progress by Phase'}{phase && <AiStars widget={phase} />}</h3>{phase && <span className="a3m-widget-id">{phase.widget_id}</span>}</header>
-      {phaseRows.length ? <A3SimpleTable columns={phaseColumns} rows={phaseRows.slice(0, 6)} /> : <div className="a3-empty">No phase progress reported</div>}
+      {phaseRows.length ? <A3SimpleTable columns={phaseColumns} rows={namedPhaseRows.slice(0, 6)} /> : <div className="a3-empty">No phase progress reported</div>}
     </div>
     <div className="a3m-subsection a3m-weekly" data-widget-body>
       <header className="a3m-card-title a3m-card-title-plain"><h3>{weekly?.widget_title ?? 'Weekly Planned vs Actual Progress'}{weekly && <AiStars widget={weekly} />}</h3>{weekly && <span className="a3m-widget-id">{weekly.widget_id}</span>}</header>
@@ -5162,12 +5194,12 @@ function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?:
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <AreaChart data={weeklyData} margin={{ top: 12, right: 10, bottom: 0, left: -18 }}>
             <CartesianGrid stroke="#ebe8f5" vertical={false} />
-            <XAxis dataKey={xKey} tick={{ fontSize: 8, fill: '#64748b' }} interval={0} tickMargin={3} height={16} />
+            <XAxis dataKey="a3_week_label" tick={{ fontSize: 8, fill: '#64748b' }} interval={0} tickMargin={3} height={16} />
             <YAxis tick={{ fontSize: 8, fill: '#64748b' }} width={36} tickFormatter={fmtAxis} />
             <Legend verticalAlign="top" height={16} iconSize={7} itemSorter={null} wrapperStyle={{ fontSize: 8, top: -4 }} />
             {series.map((s, i) => <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={colors[i]} strokeWidth={1.8}
               fill={colors[i]} fillOpacity={i === 0 ? 0.12 : 0} dot={{ r: 1.6, strokeWidth: 0, fill: colors[i] }} isAnimationActive={false}>
-              <LabelList dataKey={s.key} position="top" fontSize={7.5} fill={colors[i]} formatter={(v: unknown) => fmtNum(v, 1)} />
+              <LabelList dataKey={s.key} position="top" fontSize={7.5} fill={colors[i]} formatter={(v: unknown) => numeric(v)?.toFixed(2) ?? ''} />
             </Area>)}
           </AreaChart>
         </ResponsiveContainer>
@@ -5347,7 +5379,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
     </div>
     <div className="a3m-band a3m-band-detail">
       <A3TradeProgress widget={byId('WGT-014')} dataDate={dataDate} />
-      <A3PhaseAndWeekly phase={byId('WGT-013')} weekly={byId('WGT-009')} />
+      <A3PhaseAndWeekly phase={byId('WGT-013')} weekly={byId('WGT-009')} weekNum={weekNum} dataDate={dataDate} />
       <A3EngineeringTable widget={byId('WGT-025')} />
       <A3ManpowerTrades summary={byId('WGT-031')} resources={byId('WGT-032') ?? byId('WGT-033')} />
     </div>
