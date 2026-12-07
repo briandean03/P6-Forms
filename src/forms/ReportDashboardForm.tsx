@@ -4948,9 +4948,13 @@ function A3SummaryTiles({ byId, contractValue }: { byId: (id: string) => Dashboa
 
 
   const safetyMetrics = widgetMetrics(widgetContent(safety))
-  const safetyValue = (...patterns: RegExp[]) => fmtCount(findMetric(safetyMetrics, ...patterns)?.value)
+  const safetyValue = (...patterns: RegExp[]) => fmtCount(numeric(findMetric(safetyMetrics, ...patterns)?.value) ?? 0)
   const ltifr = findMetric(safetyMetrics, /ltifr/i), trcf = findMetric(safetyMetrics, /trcf|trir/i)
-  const manhours = findMetric(safetyMetrics, /without[ _-]?lti|safe/i, /man[ _-]?hours/i)
+  const safeManhours = numeric(findMetric(safetyMetrics, /man[ _-]?hours[ _-]?without[ _-]?lti/i, /safe[ _-]?man[ _-]?hours/i)?.value)
+  const safetyNote = [
+    ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : null,
+    safeManhours != null ? `${fmtCount(safeManhours)} safe man-hours` : null,
+  ].filter(Boolean).join(' · ')
   const scheduleCritical = criticalActivityMetric(widgetContent(schedule))
   const criticalSummary = byId('WGT-016')
   const criticalCount = scheduleCritical ?? criticalActivityMetric(widgetContent(criticalSummary))
@@ -4973,9 +4977,9 @@ function A3SummaryTiles({ byId, contractValue }: { byId: (id: string) => Dashboa
       value={paymentTotal != null ? fmtMoney(paymentTotal) : 'Not reported'}
       line={paymentRows.length > 0 && `${paymentRows.length} payment ${paymentRows.length === 1 ? 'record' : 'records'}`} note={contractValue != null ? <>Contract value: <strong>{fmtMoney(contractValue)}</strong></> : 'IPC amounts paid / certified'} />
     <A3Tile region="tile-safety" label="Overall Safety" color={A3_MOCK_COLORS.safety} widget={safety}
-      value={safety ? `${safetyValue(/^lti$|lost[ _-]?time[ _-]?injur/i)} LTI / ${safetyValue(/^lta(?:[ _-]?count)?$|(?:lost|loss)[ _-]?time[ _-]?accident/i)} LTA` : 'Not reported'}
-      line={safety && `${safetyValue(/reportable/i)} reportable cases`}
-      note={ltifr || trcf ? `LTIFR ${metricText(ltifr)} · TRCF ${metricText(trcf)}` : manhours ? `${fmtCount(manhours.value)} safe man-hours` : undefined} />
+      value={`${safetyValue(/^lti$|lost[ _-]?time[ _-]?injur/i)} LTI / ${safetyValue(/^lta(?:[ _-]?count)?$|(?:lost|loss)[ _-]?time[ _-]?accident/i)} LTA`}
+      line={`${safetyValue(/reportable/i)} reportable cases`}
+      note={safetyNote} />
     <A3Tile region="tile-critical" label={String(criticalCount?.label ?? 'Critical Activities')} color={A3_MOCK_COLORS.critical} widget={scheduleCritical ? schedule : criticalSummary}
       value={criticalCount ? fmtCount(criticalCount.value) : 'Not reported'}
       line={criticalCount?.unit != null && String(criticalCount.unit)}
@@ -5327,12 +5331,11 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
   const byId = (id: string) => widgetById[id]
   const kpiOrder = contentRows(widgetContent(byId('WGT-039')), 'data').map(kpiNameOf)
   const week = reportingWeek(dataDate)
-  const projectRange = project.startDate && project.finishDate ? `${fmtDay(project.startDate)} – ${fmtDay(project.finishDate)}` : ''
   return <div className="a3-sheet">
     <header className="a3m-header">
       <div className="a3m-header-main">
         <h1>{title}{weekNum !== '' && <span className="a3m-week">Week {weekNum}</span>}</h1>
-        <p>{reportType}{weekNum !== '' && ` — Week ${weekNum}`}{projectRange && ` · ${projectRange}`}</p>
+        <p>{reportType}{dataDate && ` — As of ${fmtDay(dataDate)}`}</p>
       </div>
       <div className="a3m-header-meta">
         {dataDate && <span className="a3m-date-pill">Data Date: <strong>{fmtDay(dataDate)}</strong></span>}

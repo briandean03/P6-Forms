@@ -109,7 +109,7 @@ function buildWidgets(scenario: Scenario) {
       rows: [{ vo_no: 'VO-01', approved_value: 0 }],
     } } },
     { widget_id: 'WGT-046', widget_title: 'Safety Performance Trend', widget_type: 'line_chart', widget_ast: { content: { data: [], current_snapshot: { metrics: {
-      ltifr: { ytd: 0, inception: 0 }, trcf: { ytd: 0.09, inception: 0.11 }, fatalities: { ytd: 0, inception: 0 }, lta: { ytd: 1, inception: 2 },
+      ltifr: { ytd: 0, inception: 0 }, trcf: { ytd: 0.09, inception: 0.11 }, fatalities: { ytd: 0, inception: 0 }, lta: { ytd: 1, inception: scenario.name === 'week56' ? 2 : '—' },
       lost_time_injuries: { ytd: 0, inception: 0 }, manhours_without_lti: { ytd: 1131928, inception: 2153400 },
       total_manhours_worked: { ytd: 1131928, inception: 2153400 }, total_reportable_cases: { ytd: 1, inception: 1 },
     } } } } },
@@ -255,6 +255,7 @@ for (const scenario of SCENARIOS) test(`dense ${scenario.name} A3 preview and PD
   await page.pdf({ path: pdfPath, preferCSSPageSize: true, printBackground: true })
   const pdf = await createRequire(import.meta.url)('pdf-parse')(readFileSync(pdfPath))
   expect(pdf.numpages).toBe(1)
+  expect(pdf.text).toMatch(/Weekly Progress Report\s*—\s*As of/)
   expect(pdf.text).not.toMatch(/unassigned/i)
   // pdf-parse drops some punctuation and spaces out rotated axis labels, so compare letters and digits only.
   const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '')
@@ -308,6 +309,7 @@ test('Print report exports the selected online week and all selected trades on o
   const pdfBytes = readFileSync(pdfPath)
   const pdf = await createRequire(import.meta.url)('pdf-parse')(pdfBytes)
   expect(pdf.numpages).toBe(1)
+  expect(pdf.text).toMatch(/Weekly Progress Report\s*—\s*As of/)
   expect(pdf.text).not.toMatch(/unassigned/i)
   expect(pdf.text).toMatch(/Week\s*55/i)
   expect(pdf.text).toMatch(/As of 04 Oct 2026/i)
@@ -414,7 +416,7 @@ async function checkSheet(page: Page, selector: string, scenario: Scenario) {
   expect(report.tiles).toEqual({
     'tile-engineering': `OVERALL ENGINEERING ${scenario.name === 'week56' ? 'WGT-005' : 'WGT-025'} 3,281 of ${scenario.name === 'week56' ? '5,197' : '5,193'} submitted${scenario.name === 'week56' ? ' 1,663 overdue not submitted' : ''} Transmittal submissions to data date`,
     'tile-quality': `OVERALL QUALITY ${scenario.name === 'week56' ? 'WGT-006' : 'WGT-029'} 8 open items 88 closed 7 open > 14 days`,
-    'tile-safety': 'OVERALL SAFETY WGT-046 0 LTI / 2 LTA 1 reportable cases LTIFR 0 · TRCF 0.11',
+    'tile-safety': `OVERALL SAFETY WGT-046 0 LTI / ${scenario.name === 'week56' ? 2 : 0} LTA 1 reportable cases LTIFR 0 · TRCF 0.11 · 2,153,400 safe man-hours`,
     'tile-critical': scenario.name === 'week56'
       ? 'CRITICAL ACTIVITIES WGT-003 2,257 activities Critical activities in previous reporting week (W55): 2,190'
       : 'CRITICAL ACTIVITIES WGT-016 2,258 activities',
