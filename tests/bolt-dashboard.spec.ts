@@ -49,6 +49,18 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     let data: unknown = []
     if (table === 'dbp6_0000_projectdata') data = request.headers().accept?.includes('object') ? project : [project]
     if (table === 'p6_project_mapping') data = { schema_name: 'other_project' }
+    if (table === 'dbp6_0001_activitybasedata') {
+      expect(request.method()).toBe('GET')
+      expect(request.headers()['accept-profile']).toBe('other_project')
+      expect(uri.searchParams.get('dgt_projectid')).toBe('eq.P2')
+      expect(uri.searchParams.get('select')).toBe('dgt_activityid,dgt_floorlevel,dgt_area_type')
+      const ids = uri.searchParams.get('dgt_activityid')?.slice(4, -1).split(',') ?? []
+      data = [
+        { dgt_activityid: 'A1', dgt_floorlevel: 'L03', dgt_area_type: 'Podium' },
+        { dgt_activityid: 'BLOCK-1', dgt_floorlevel: 'L1', dgt_area_type: 'Tower' },
+        { dgt_activityid: 'BLOCK-2', dgt_floorlevel: 'L2', dgt_area_type: 'Annex' },
+      ].filter(row => ids.includes(row.dgt_activityid))
+    }
     if (table.startsWith('dbp6_0008_dashboard')) {
       expect(request.method()).toBe('GET')
       expect(request.headers()['accept-profile']).toBe('other_project')
@@ -131,11 +143,11 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-018', widget_type: 'lookahead_table', widget_title: 'Lookahead width check', content: {
           columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'area_type', label: 'Area Type' }, { key: 'activity_name', label: 'Activity Name' }],
-          rows: [{ activity_id: 'A1', activity_name: 'Upcoming work', level: 'L03', area_type: 'Podium' }],
+          rows: [{ activity_id: 'A1', activity_name: 'Upcoming work', level: 'Stale level', area_type: 'Stale area' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-020', widget_type: 'data_table', widget_title: 'Trade progress by level', content: {
           columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'level:L1', label: 'Level 1', data_type: 'percentage', value_source: 'progress_by_level', level_code: 'L1' }],
-          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'Tower', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45 }, L2: { planned_percent: 0, actual_percent: 0 } } }],
+          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'Stale area', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45, source_activity_ids: ['BLOCK-1'] }, L2: { planned_percent: 0, actual_percent: 0, source_activity_ids: ['BLOCK-2'] } } }],
         } } as typeof widgets[number])
         for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
         for (const id of ['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
@@ -191,10 +203,10 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(tradeMatrix.getByRole('columnheader', { name: 'Area Type', exact: true })).toHaveCount(1)
     const blockwork = tradeMatrix.getByRole('row').filter({ hasText: 'Install blockwork' })
     await expect(blockwork).toContainText('45.0%')
-    await expect(blockwork.getByRole('cell', { name: 'Tower', exact: true })).toBeVisible()
+    await expect(blockwork.getByRole('cell', { name: 'Tower, Annex', exact: true })).toBeVisible()
     await tradeMatrix.getByRole('button', { name: 'Planned %', exact: true }).click()
     await expect(blockwork).toContainText('60.0%')
-    await expect(blockwork.getByRole('cell', { name: 'Tower', exact: true })).toBeVisible()
+    await expect(blockwork.getByRole('cell', { name: 'Tower, Annex', exact: true })).toBeVisible()
     await tradeMatrix.getByRole('button', { name: 'Actual %', exact: true }).click()
     await expect(blockwork).toContainText('45.0%')
 
