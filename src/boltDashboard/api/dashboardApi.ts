@@ -113,6 +113,42 @@ function decode<T>(raw: unknown, fallback: T): T {
   } catch { return fallback; }
 }
 
+export type ActivityDetails = { dgt_activityid: string; dgt_floorlevel: string | null; dgt_area_type: string | null };
+
+function activityRows(widget: WidgetRow): Record<string, unknown>[] {
+  const { rows } = widget.widget_ast.content ?? {};
+  return (widget.widget_id === 'WGT-018' || widget.widget_id === 'WGT-020') && Array.isArray(rows) ? rows : [];
+}
+
+function activityIds(widgetId: string, row: Record<string, unknown>): string[] {
+  const directId = row.activity_id ?? row.dgt_activityid ?? row.milestone_id;
+  const levels = row.progress_by_level as Record<string, { source_activity_ids?: unknown }> | undefined;
+  const floorIds = widgetId === 'WGT-020' ? Object.values(levels ?? {}).flatMap(cell =>
+    Array.isArray(cell?.source_activity_ids) ? cell.source_activity_ids : []) : [];
+  const ids = floorIds.length ? floorIds : Array.isArray(row.source_activity_ids) ? row.source_activity_ids : [directId];
+  return ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+}
+
+export function applyActivityDetails(widget: WidgetRow, details: ReadonlyMap<string, ActivityDetails>): WidgetRow {
+  const rows = activityRows(widget);
+  if (!rows.length) return widget;
+  return { ...widget, widget_ast: { ...widget.widget_ast, content: {
+    ...widget.widget_ast.content,
+    rows: rows.map(row => {
+      const activities = activityIds(widget.widget_id, row).flatMap(id => {
+        const activity = details.get(id);
+        return activity ? [activity] : [];
+      });
+      const areaTypes = [...new Set(activities.map(activity => activity.dgt_area_type?.trim()).filter(Boolean))];
+      return {
+        ...row,
+        ...(widget.widget_id === 'WGT-018' ? { level: activities[0]?.dgt_floorlevel } : {}),
+        area_type: areaTypes.join(', '),
+      };
+    }),
+  } } };
+}
+
 export function createDashboardSource(schema: string, project: string) {
   // Dashboard tables are not included in the existing generated Database type.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -170,6 +206,21 @@ export function createDashboardSource(schema: string, project: string) {
         page_id: placementPages.get(row.widget_id) ?? row.page_id,
         widget_ast: decode<WidgetAst>(row.widget_ast, { type: row.widget_type, title: row.widget_title, content: {} }),
       }));
+      const idsToLookUp = [...new Set(widgets.flatMap(widget => activityRows(widget)
+        .flatMap(row => activityIds(widget.widget_id, row))))];
+      const activityDetails = new Map<string, ActivityDetails>();
+      let activityWarning = '';
+      try {
+        const activityTable = 'dbp6_0001_activitybasedata';
+        for (let offset = 0; offset < idsToLookUp.length; offset += 100) {
+          const records = await checked<ActivityDetails[]>(activityTable, db.from(activityTable)
+            .select('dgt_activityid,dgt_floorlevel,dgt_area_type')
+            .eq('dgt_projectid', project).in('dgt_activityid', idsToLookUp.slice(offset, offset + 100)));
+          for (const activity of records ?? []) activityDetails.set(activity.dgt_activityid, activity);
+        }
+      } catch {
+        activityWarning = 'Some activity levels and area types could not be loaded.';
+      }
       const spec = decode<Partial<DesignSpecification>>(design.design_specification, {});
       const normalizedDesign = { ...design, design_specification: {
         radii: {}, shadows: {}, spacing: {}, navigation: {}, typography: {}, chart_styles: {}, color_tokens: {}, semantic_colors: {}, table_styles: {}, print_specification: {}, responsive_breakpoints: {}, design_name: design.design_name, design_version: design.design_version, ...spec,
@@ -180,8 +231,8 @@ export function createDashboardSource(schema: string, project: string) {
       const expected = structure.structure_plan.pages.flatMap(page => (page.widgets ?? []).map(widget => widget.widget_id));
       const missing = expected.filter(id => !ids.includes(id));
       const duplicate = ids.filter((id, index) => ids.indexOf(id) !== index);
-      const warning = [orphaned.length ? `Widgets without a matching section: ${orphaned.join(', ')}` : '', !structure.structure_plan.pages.length ? 'No dashboard sections are defined.' : '', !widgets.length ? 'No widgets are available for this update.' : '', missing.length ? `Missing widgets: ${missing.join(', ')}` : '', duplicate.length ? `Duplicate widgets: ${[...new Set(duplicate)].join(', ')}` : ''].filter(Boolean).join(' ');
-      return { structure, design: normalizedDesign, widgets, warning };
+      const warning = [activityWarning, orphaned.length ? `Widgets without a matching section: ${orphaned.join(', ')}` : '', !structure.structure_plan.pages.length ? 'No dashboard sections are defined.' : '', !widgets.length ? 'No widgets are available for this update.' : '', missing.length ? `Missing widgets: ${missing.join(', ')}` : '', duplicate.length ? `Duplicate widgets: ${[...new Set(duplicate)].join(', ')}` : ''].filter(Boolean).join(' ');
+      return { structure, design: normalizedDesign, widgets, activityDetails, warning };
     },
   };
 }

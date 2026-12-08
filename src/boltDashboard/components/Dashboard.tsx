@@ -7,6 +7,8 @@ import {
   ApprovedDesign,
   ApprovedStructure,
   createDashboardSource,
+  applyActivityDetails,
+  type ActivityDetails,
   WidgetRow,
 } from "@/boltDashboard/api/dashboardApi";
 import { buildTheme, themeToCssVars, radius, shadow, space } from "@/boltDashboard/theme/designTheme";
@@ -91,6 +93,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
   const [structure, setStructure] = useState<ApprovedStructure | null>(null);
   const [designError, setDesignError] = useState<LoadError | null>(null);
   const [widgets, setWidgets] = useState<WidgetRow[] | null>(null);
+  const [activityDetails, setActivityDetails] = useState<ReadonlyMap<string, ActivityDetails>>(() => new Map());
   const [widgetsLoading, setWidgetsLoading] = useState(false);
   const [widgetsError, setWidgetsError] = useState<LoadError | null>(null);
   const [activeSection, setActiveSection] = useState(0);
@@ -132,6 +135,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
       setStructure(result.structure);
       setDesign(result.design);
       setWidgets(result.widgets);
+      setActivityDetails(result.activityDetails);
       setWidgetsError(result.warning ? { message: result.warning, status: 0 } : null);
       setActiveSection(0);
     }).catch(error => { if (!cancelled) setDesignError({ message: error.message, status: 0 }); })
@@ -178,11 +182,11 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
     const map: Record<string, WidgetRow[]> = {};
     for (const w of widgets ?? []) {
       if (ONLINE_HIDDEN_WIDGETS.has(w.widget_id)) continue;
-      (map[w.page_id] ??= []).push(w);
+      (map[w.page_id] ??= []).push(applyActivityDetails(w, activityDetails));
     }
     for (const k of Object.keys(map)) map[k].sort((a, b) => a.widget_order - b.widget_order);
     return map;
-  }, [widgets]);
+  }, [widgets, activityDetails]);
 
 
   if (designError) {
