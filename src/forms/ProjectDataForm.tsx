@@ -277,20 +277,16 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
     return 'text'
   }
 
-  // dgt_datadate helpers — stores previous day at 23:00 UTC so P6 reads 07:00 GST
-  const encodeDataDate = (dateStr: string): string => {
-    const [year, month, day] = dateStr.split('-').map(Number)
-    return new Date(Date.UTC(year, month - 1, day - 1, 23, 0, 0)).toISOString()
-  }
-  const decodeDataDate = (stored: string): string => {
-    const d = new Date(stored)
-    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1))
-      .toISOString().slice(0, 10)
-  }
+  // Keep the existing storage time on the calendar day selected in Project Data.
+  const encodeDataDate = (date: string): string => `${date}T23:00:00.000Z`
+  const decodeDataDate = (stored: string): string => stored.slice(0, 10)
 
   const formatCellValue = (field: string, value: string | number | null | undefined) => {
     if (value === null || value === undefined) return '-'
-    if (field === 'dgt_datadate') return new Date(decodeDataDate(value as string)).toLocaleDateString()
+    if (field === 'dgt_datadate') {
+      const date = new Date(decodeDataDate(String(value)))
+      return Number.isNaN(date.getTime()) ? '-' : date.toLocaleDateString(undefined, { timeZone: 'UTC' })
+    }
     if (DATE_FIELDS.has(field)) return new Date(value as string).toLocaleDateString()
     return String(value)
   }
