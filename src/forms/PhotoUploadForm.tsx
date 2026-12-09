@@ -145,7 +145,6 @@ export function PhotoUploadForm({ projectId, schemaName }: { projectId: string; 
       try {
         const ext = file.name.includes('.') ? `.${file.name.split('.').pop()}` : ''
         const serial = uploadCounterRef.current
-        const displayName = `${photoDate}${ext}`
         const blobName = `${folder}/${photoDate}-${serial}${ext}`
 
         // 1. Upload to Azure
@@ -156,7 +155,7 @@ export function PhotoUploadForm({ projectId, schemaName }: { projectId: string; 
 
         // 2. Save metadata to Supabase
         const insertPayload: Record<string, string | null> = {
-          filename: displayName,
+          filename: file.name,
           photodate: photoDate,
           imageurl: `${BLOB_BASE}/${blobName}`,
           serialnumber: String(serial),
