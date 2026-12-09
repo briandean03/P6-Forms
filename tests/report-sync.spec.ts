@@ -46,14 +46,20 @@ test('restores the project, tab and schema from a section deep link', () => {
   expect(readAppLocation(new URL('https://example.com/'), ['dashboard']).view).toBe('home')
 })
 
-test('shares one run UUID across 149/149B/150/151 and generates a new UUID on rerun', async () => {
+test('shares one run UUID across the browser steps and the 151 handoff and generates a new UUID on rerun', async () => {
   const f = fixture()
   expect(await runReportSync(f.options)).toEqual({ reportId: 'r54', jobId: 'job-1' })
   // Webhook 151 goes to the edge function URL, not the n8n URL.
   // Webhooks 152 and 155 are dispatched by pg_cron.
-  expect(REPORT_WEBHOOKS.map(step => step.id)).toEqual(['149', '149B', '150', '151', '152', '155'])
+  expect(REPORT_WEBHOOKS.map(step => step.id)).toEqual(['149', '149B', '149C', '149D', '149E', '149F', '150', '151', '152', '155'])
+  expect(REPORT_WEBHOOKS.slice(2, 6).map(step => new URL(step.url).pathname)).toEqual([
+    '/webhook/64b29224-09a8-43b5-ab10-c490b06b6787',
+    '/webhook/2b4dc1f2-eef6-4396-896b-bc8ba9f5c8a3',
+    '/webhook/8013757f-a584-497f-818f-64126372fedb',
+    '/webhook/8cc06284-8eae-4176-afc9-72a9dd7077bd',
+  ])
   expect(f.calls.map(call => call.url.toString())).toEqual([
-    ...REPORT_WEBHOOKS.slice(0, 3).map(step => step.url),
+    ...REPORT_WEBHOOKS.slice(0, 7).map(step => step.url),
     EDGE_FN_URL,
   ])
   const pipelineRunId = JSON.parse(String(f.calls[0].init?.body)).flow_parameters.pipeline_run_id
@@ -63,9 +69,9 @@ test('shares one run UUID across 149/149B/150/151 and generates a new UUID on re
     expect(call.url.search).toBe('')
     expect(JSON.parse(String(call.init?.body))).toEqual({ flow_parameters: {
       schema: 'other_project', project_id: 'P2', pipeline_run_id: pipelineRunId, ...(index ? { report_id: 'r54' } : {}),
-    }, ...(index === 3 ? { sequence_version: 2 } : {}) })
+    }, ...(index === 7 ? { sequence_version: 2 } : {}) })
   }
-  for (const call of f.calls.slice(0, 3)) {
+  for (const call of f.calls.slice(0, 7)) {
     expect((call.init?.headers as Record<string, string>)?.['Authorization']).toBeUndefined()
   }
 
@@ -100,7 +106,7 @@ test('does not start a later workflow before the earlier request has resolved', 
   expect(f.statuses).not.toContain('149B:loading')
   release(new Response('', { status: 202 }))
   await run
-  expect(f.calls).toHaveLength(4)   // 149, 149B, 150, edge-fn-151 â€” 152 and 155 are server-side
+  expect(f.calls).toHaveLength(8)   // 152 and 155 are server-side
 })
 
 test('does not pass an old report ID downstream if calculations never update', async () => {
@@ -114,10 +120,10 @@ test('stops at the failing later webhook and surfaces its identity', async () =>
   const f = fixture()
   f.options.fetchRequest = (async (url, init) => {
     f.calls.push({ url: new URL(String(url)), init })
-    return new Response('workflow failed', { status: f.calls.length === 4 ? 503 : 202 })
+    return new Response('workflow failed', { status: String(url) === EDGE_FN_URL ? 503 : 202 })
   }) as typeof fetch
   await expect(runReportSync(f.options)).rejects.toThrow('151 (Widget generator)')
-  expect(f.calls).toHaveLength(4)
+  expect(f.calls).toHaveLength(8)
   expect(f.statuses.at(-1)).toBe('151:error')
 })
 
@@ -137,8 +143,8 @@ test('honours cancellation and metadata errors before calling later workflows', 
 test('webhook 151 is sent to the edge function URL, not the n8n webhook URL', async () => {
   const f = fixture()
   await runReportSync(f.options)
-  expect(f.calls[3].url.toString()).toBe(EDGE_FN_URL)
-  expect(f.calls[3].url.toString()).not.toBe(REPORT_WEBHOOKS[3].url)
+  expect(f.calls[7].url.toString()).toBe(EDGE_FN_URL)
+  expect(f.calls[7].url.toString()).not.toBe(REPORT_WEBHOOKS[7].url)
 })
 
 test('throws if edge function does not return a request_id', async () => {
@@ -180,9 +186,9 @@ test('step 151 is marked accepted immediately after the edge function responds â
 test('152 and 155 remain server-side after the versioned 151 handoff', async () => {
   const f = fixture()
   await runReportSync(f.options)
-  expect(f.calls).toHaveLength(4)
+  expect(f.calls).toHaveLength(8)
   const urls = f.calls.map(call => call.url.toString())
-  for (const webhook of REPORT_WEBHOOKS.slice(4)) expect(urls).not.toContain(webhook.url)
+  for (const webhook of REPORT_WEBHOOKS.slice(8)) expect(urls).not.toContain(webhook.url)
 })
 
 test('rejects a response from an older edge deployment', async () => {

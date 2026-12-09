@@ -71,7 +71,7 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   await run.click()
   await expect(page.getByRole('button', { name: 'Running report sequence…' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Run', exact: true }).first()).toBeDisabled()
-  await expect(page.getByText('Webhook 150 (Independent data sources) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Webhook 149C (Calculations C) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
   await expect(run).toBeEnabled()
   expect(requests).toHaveLength(3)
   expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String) })
