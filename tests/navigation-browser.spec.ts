@@ -67,7 +67,7 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   })
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
   await page.getByRole('button', { name: 'Sync', exact: true }).click()
-  for (const [step, subtitle] of [['149', 'Calculations'], ['149C', 'QA/QC'], ['149D', 'Resources'], ['149E', 'Schedule Analysis'], ['149F', 'Authority Approval']]) {
+  for (const [step, subtitle] of [['149', 'Calculations'], ['149B', 'Engineering'], ['149C', 'QA/QC'], ['149D', 'Resources'], ['149E', 'Schedule Analysis'], ['149F', 'Authority Approval']]) {
     const row = page.getByRole('listitem').filter({ has: page.getByText(`Webhook ${step}`, { exact: true }) })
     await expect(row.locator('p')).toHaveText(subtitle)
   }
