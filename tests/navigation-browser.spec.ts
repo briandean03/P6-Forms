@@ -67,11 +67,15 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   })
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
   await page.getByRole('button', { name: 'Sync', exact: true }).click()
+  for (const [step, subtitle] of [['149', 'Calculations'], ['149C', 'QA/QC'], ['149D', 'Resources'], ['149E', 'Schedule Analysis'], ['149F', 'Authority Approval']]) {
+    const row = page.getByRole('listitem').filter({ has: page.getByText(`Webhook ${step}`, { exact: true }) })
+    await expect(row.locator('p')).toHaveText(subtitle)
+  }
   const run = page.getByRole('button', { name: 'Run report sequence', exact: true })
   await run.click()
   await expect(page.getByRole('button', { name: 'Running report sequence…' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Run', exact: true }).first()).toBeDisabled()
-  await expect(page.getByText('Webhook 149C (Calculations C) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Webhook 149C (QA/QC) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
   await expect(run).toBeEnabled()
   expect(requests).toHaveLength(3)
   expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String) })

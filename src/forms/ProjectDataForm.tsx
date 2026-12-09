@@ -981,14 +981,18 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
               className="px-4 py-2 text-sm rounded bg-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
               {reportSyncRunning || reportJobPending ? 'Running report sequence…' : 'Run report sequence'}
             </button>
-            <ol className="text-xs space-y-1" aria-live="polite">
+            <ol className="text-xs space-y-2" aria-live="polite">
               {REPORT_WEBHOOKS.map(step => {
                 const status = reportSyncSteps[step.id]
                 const waitLabel = step.id === '149' ? 'Accepted; waiting for calculation report' : 'Waiting for workflow'
                 const jobStep = String(reportJobStatus?.active_webhook ?? 151)
                 return (
                   <li key={step.id}>
-                    {step.id}: {step.label}: {status === 'waiting' ? waitLabel : status ?? 'Not started'}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold">Webhook {step.id}</span>
+                      <span>{status === 'waiting' ? waitLabel : status ?? 'Not started'}</span>
+                    </div>
+                    <p className="text-gray-600">{step.label}</p>
                     {step.id === jobStep && reportJobStatus?.progress && (
                       <span className="block text-gray-500 pl-2">{reportJobStatus.progress}</span>
                     )}
