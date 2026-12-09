@@ -988,11 +988,13 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
                 const jobStep = String(reportJobStatus?.active_webhook ?? 151)
                 return (
                   <li key={step.id}>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-semibold">Webhook {step.id}</span>
-                      <span>{status === 'waiting' ? waitLabel : status ?? 'Not started'}</span>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="shrink-0 rounded bg-indigo-100 px-2 py-1 font-mono font-semibold text-indigo-900">Webhook {step.id}</span>
+                        <span className="text-sm font-medium text-gray-800">{step.label}</span>
+                      </div>
+                      <span className="text-gray-600">{status === 'waiting' ? waitLabel : status ?? 'Not started'}</span>
                     </div>
-                    <p className="text-gray-600">{step.label}</p>
                     {step.id === jobStep && reportJobStatus?.progress && (
                       <span className="block text-gray-500 pl-2">{reportJobStatus.progress}</span>
                     )}
