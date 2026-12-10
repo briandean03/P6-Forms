@@ -481,9 +481,10 @@ export function GroupedBarChart({
       const x0 = M.left + i * bandW;
       const label = String(d[categoryLabelField ?? categoryField] ?? "");
       const bars = series.map((s, si) => {
-        const v = typeof d[s.value_field] === "number" ? (d[s.value_field] as number) : 0;
-        const h = Math.abs((Math.abs(v) / (yMax - yMin)) * plotH);
-        const top = v >= 0 ? yZero - h : yZero;
+        const rawValue = d[s.value_field];
+        const value = typeof rawValue === "number" ? rawValue : null;
+        const h = (Math.abs(value ?? 0) / (yMax - yMin)) * plotH;
+        const top = (value ?? 0) >= 0 ? yZero - h : yZero;
         const w = (bandW * 0.7) / series.length;
         const opacity = emphasizedField ? (s.value_field === emphasizedField ? 1 : 0.35) : 1;
         return {
@@ -493,7 +494,7 @@ export function GroupedBarChart({
           h,
           color: semanticColor(theme, s.semantic_series ?? s.color_token),
           name: s.name,
-          value: v,
+          value,
           opacity,
         };
       });
@@ -532,7 +533,7 @@ export function GroupedBarChart({
         <line x1={M.left} x2={W - M.right} y1={yZero} y2={yZero} stroke={theme.colors.border_strong ?? theme.colors.chart_axis_label ?? "#8A8C98"} strokeWidth="1.25" />
         {bands.map((b, bi) => (
           <g key={bi}>
-            {b.bars.map((bar, si) => (
+            {b.bars.map((bar, si) => bar.value === null ? null : (
               <g key={si}>
                 <rect
                   x={bar.x}
@@ -591,7 +592,10 @@ export function GroupedBarChart({
                 setHover({
                   x: b.x0 + b.bandW / 2,
                   y: M.top + 10,
-                  lines: [b.label, ...b.bars.map((bar) => `${bar.name}: ${wholeNumbers ? String(Math.round(bar.value)) : bar.value.toFixed(2)}`)],
+                  lines: [b.label, ...b.bars.map((bar) => {
+                    const value = bar.value === null ? "—" : bar.value.toFixed(wholeNumbers ? 0 : 2);
+                    return `${bar.name}: ${value}`;
+                  })],
                 })
               }
               onMouseLeave={() => setHover(null)}
@@ -843,6 +847,8 @@ export function DonutChart({
   valueField,
   centerMetric,
   height = 150,
+  percentageBase,
+  percentagePrecision = 0,
 }: {
   theme: ThemeTokens;
   data: ChartDatum[];
@@ -850,8 +856,10 @@ export function DonutChart({
   valueField: string;
   centerMetric?: { label: string; value: number | string } | null;
   height?: number;
+  percentageBase?: number;
+  percentagePrecision?: number;
 }) {
-  const total = data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
+  const total = percentageBase ?? data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const palette = [
     theme.colors.semantic_on_track ?? theme.colors.success,
     theme.colors.semantic_overdue ?? theme.colors.critical,
@@ -884,6 +892,9 @@ export function DonutChart({
   return (
     <div className="flex items-center gap-5 flex-wrap" style={{ minHeight: height }}>
       <svg viewBox="0 0 160 160" style={{ width: height, height }} className="shrink-0">
+        {percentageBase !== undefined && (
+          <circle cx="80" cy="80" r={R} fill="none" stroke={theme.colors.chart_gridline ?? "#ECEAF6"} strokeWidth="20" />
+        )}
         <g transform="rotate(-90 80 80)">
           {arcs.map((a, i) => (
             <circle
@@ -918,7 +929,7 @@ export function DonutChart({
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
               {a.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
-            <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(0)}%</span>
+            <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(percentagePrecision)}%</span>
           </span>
         ))}
       </div>

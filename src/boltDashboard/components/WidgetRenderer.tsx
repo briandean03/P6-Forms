@@ -35,26 +35,34 @@ function contentOf(ast: WidgetAst): Rec {
 function seriesOf(c: Rec): ChartSeries[] {
   const arr = c.series;
   if (!Array.isArray(arr)) return [];
-  return arr.map((s: Rec) => ({
-    name: String(s.name ?? s.label ?? s.value_field ?? "Series"),
-    value_field: String(s.value_field),
-    color_token: s.color_token,
-    semantic_series: s.semantic_series,
-    unit: s.unit,
-    display_order: s.display_order,
-    stack: s.stack,
-  }));
+  return arr.flatMap((s: Rec) => {
+    const field = s.value_field ?? s.key;
+    if (typeof field !== "string" || !field) return [];
+    return [{
+      name: String(s.name ?? s.label ?? field),
+      value_field: field,
+      color_token: s.color_token,
+      semantic_series: s.semantic_series ?? s.semantic_color,
+      unit: s.unit,
+      display_order: s.display_order,
+      stack: s.stack,
+    }];
+  });
 }
 
 function columnsOf(c: Rec): TableColumn[] {
   const arr = c.columns;
   if (!Array.isArray(arr)) return [];
-  return arr.map((col: Rec) => ({
-    key: String(col.key),
-    label: String(col.label ?? col.key),
-    alignment: col.alignment,
-    data_type: col.data_type,
-  }));
+  return arr.flatMap((col: Rec) => {
+    const field = col.key ?? col.field ?? col.column_id;
+    if (typeof field !== "string" || !field) return [];
+    return [{
+      key: field,
+      label: String(col.label ?? field),
+      alignment: col.alignment ?? col.align,
+      data_type: col.data_type,
+    }];
+  });
 }
 
 function rowsOf(c: Rec): ChartDatum[] {
@@ -502,11 +510,28 @@ export function WidgetRenderer({
 
   // WGT-005 in early updates is typed composite (donut + discipline table).
   if (widget.widget_id === "WGT-005" && type === "composite") {
-    const donutComp = (Array.isArray(c.components) ? (c.components as Rec[]) : []).find(
+    const components = Array.isArray(c.components) ? (c.components as Rec[]) : [];
+    const donutComp = components.find(
       (comp) => comp.component_type === "donut_chart",
     );
-    const donutContent = (donutComp?.content ?? donutComp ?? {}) as Rec;
-    const submissionAnnotation = (donutComp?.submission_annotation ?? {}) as Rec;
+    const donutContent = { ...donutComp, ...donutComp?.content } as Rec;
+    const submissionAnnotation = {
+      ...c.submission_annotation,
+      ...donutContent.submission_annotation,
+    } as Rec;
+    const metrics = Array.isArray(donutContent.separate_non_status_metrics)
+      ? (donutContent.separate_non_status_metrics as Rec[])
+      : [];
+    const metricValues = new Map(metrics.map(metric => [metric.key, metric.value]));
+    const tableComp = components.find(
+      (comp) => comp.component_type === "data_table",
+    );
+    const tableContent = { ...tableComp, ...tableComp?.content } as Rec;
+    const tableColumns = columnsOf(tableContent);
+    const percentageBase = donutContent.percentage_base === "total_transmittals" &&
+      typeof donutContent.center_total === "number" ? donutContent.center_total : undefined;
+    const percentagePrecision = typeof donutContent.percentage_precision === "number"
+      ? Math.max(0, Math.min(2, donutContent.percentage_precision)) : undefined;
     const annotationCards: [string, string][] = [
       ["planned_submissions_to_datadate", "Planned submissions to data date"],
       ["submitted_to_datadate", "Submitted to data date"],
@@ -515,40 +540,52 @@ export function WidgetRenderer({
       ["status_c_not_resubmitted_over_14_days", "Status C not resubmitted over 14 days"],
     ];
     body = (
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
-        <div className="lg:col-span-3">
-          <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
-            {String(donutComp?.title ?? "")}
-          </p>
-          <DonutChart
-            height={340}
-            theme={theme}
-            data={(donutContent.data ?? []) as ChartDatum[]}
-            categoryField={String(donutContent.category_field ?? "status_code")}
-            valueField={String(donutContent.value_field ?? "count")}
-            centerMetric={
-              typeof donutContent.center_total === "number"
-                ? { label: String(donutContent.center_label ?? "Total"), value: donutContent.center_total as number }
-                : ((donutContent.center_metric as { label: string; value: number } | undefined) ?? null)
-            }
-          />
+      <div className="space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+          <div className="lg:col-span-3">
+            <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
+              {String(donutComp?.title ?? "")}
+            </p>
+            <DonutChart
+              height={340}
+              theme={theme}
+              data={Array.isArray(donutContent.data) ? donutContent.data : []}
+              categoryField={String(donutContent.category_field ?? "status_code")}
+              valueField={String(donutContent.value_field ?? "count")}
+              percentageBase={percentageBase}
+              percentagePrecision={percentagePrecision}
+              centerMetric={
+                typeof donutContent.center_total === "number"
+                  ? { label: String(donutContent.center_label ?? "Total"), value: donutContent.center_total as number }
+                  : ((donutContent.center_metric as { label: string; value: number } | undefined) ?? null)
+              }
+            />
+          </div>
+          <div className="lg:col-span-2 grid grid-cols-1 gap-2.5">
+            {annotationCards.map(([key, label]) => (
+              <div
+                key={key}
+                className="flex items-baseline justify-between gap-3 px-3.5 py-2.5"
+                style={{ background: theme.colors.surface_secondary ?? "#F4F3F8", borderRadius: radius(theme, "kpi_card") }}
+              >
+                <span className="text-[11px] font-medium leading-4" style={{ color: theme.colors.text_secondary }}>
+                  {label}
+                </span>
+                <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
+                  {formatCellValue(metricValues.has(key) ? metricValues.get(key) : submissionAnnotation[key], "count")}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="lg:col-span-2 grid grid-cols-1 gap-2.5">
-          {annotationCards.map(([key, label]) => (
-            <div
-              key={key}
-              className="flex items-baseline justify-between gap-3 px-3.5 py-2.5"
-              style={{ background: theme.colors.surface_secondary ?? "#F4F3F8", borderRadius: radius(theme, "kpi_card") }}
-            >
-              <span className="text-[11px] font-medium leading-4" style={{ color: theme.colors.text_secondary }}>
-                {label}
-              </span>
-              <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
-                {typeof submissionAnnotation[key] === "number" ? (submissionAnnotation[key] as number).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}
-              </span>
-            </div>
-          ))}
-        </div>
+        {tableColumns.length > 0 && (
+          <section>
+            <h3 className="mb-2 text-[12px] font-semibold" style={{ color: theme.colors.text_secondary }}>
+              {String(tableContent.title ?? "Engineering Status Counts by Discipline")}
+            </h3>
+            <DataTable theme={theme} columns={tableColumns} rows={rowsOf(tableContent)} totals={tableContent.totals_row} maxHeight={420} />
+          </section>
+        )}
       </div>
     );
     return (
@@ -1633,48 +1670,40 @@ export function WidgetRenderer({
         break;
       }
       if (widget.widget_id === "WGT-029") {
-        // QA/QC discipline breakdown ships a rows[] array (not data[]) plus a
-        // totals block; the series entries carry no value_field. Normalize the
-        // rows and append a "Total" category carrying the closed-items count
-        // (the only closed figure in the data — per-discipline counts don't
-        // exist in this update).
-        const wgt29Rows: ChartDatum[] = (Array.isArray(c.rows) ? (c.rows as Rec[]) : []).map((r) => ({
-          discipline_code: String(r.discipline_code ?? ""),
-          discipline_name: String(r.discipline_name ?? r.discipline_code ?? ""),
-          open_items_count: typeof r.open_items_count === "number" ? (r.open_items_count as number) : 0,
-          overdue_items_count: typeof r.overdue_items_count === "number" ? (r.overdue_items_count as number) : 0,
-        }));
-        const totals29 = (c.totals ?? {}) as Rec;
-        if (typeof totals29.closed_items_count === "number" && wgt29Rows.length) {
-          wgt29Rows.push({
-            discipline_code: "ALL",
-            discipline_name: "Total",
-            open_items_count: 0,
-            overdue_items_count: 0,
-            closed_items_count: totals29.closed_items_count as number,
-          } as ChartDatum);
-        }
-        const wgt29Series: ChartSeries[] = [
+        const chartRows = data.length ? data : rowsOf(c);
+        const category = String(c.category_field ?? "discipline_code");
+        const categoryLabel = String(c.category_label_field ?? "discipline_name");
+        const legacySeries: ChartSeries[] = [
           { name: "Open Items", value_field: "open_items_count", semantic_series: "warning", unit: "documents" },
           { name: "Open Over 14 Days", value_field: "overdue_items_count", semantic_series: "overdue", unit: "documents" },
           { name: "Closed Items", value_field: "closed_items_count", semantic_series: "on_track", unit: "documents" },
         ];
-        body = wgt29Rows.length ? (
+        const chartSeries = series.length ? series : legacySeries;
+        const chartData = chartRows.map(row => ({ ...row, [categoryLabel]: row[categoryLabel] ?? row[category] }));
+        // Older payloads report closed items only as an aggregate.
+        if (!data.length && !series.length && typeof c.totals?.closed_items_count === "number" && chartData.length) {
+          chartData.push({ [category]: "ALL", [categoryLabel]: "Total", closed_items_count: c.totals.closed_items_count });
+        }
+        body = (
           <div className="min-w-0">
             <GroupedBarChart
               theme={theme}
-              data={wgt29Rows}
-              series={wgt29Series}
-              categoryField="discipline_code"
-              categoryLabelField="discipline_name"
-              valueAxisLabel="Items"
+              data={chartData}
+              series={chartSeries}
+              categoryField={category}
+              categoryLabelField={categoryLabel}
+              valueAxisLabel={String(c.value_axis_label ?? "Items")}
               showValueLabels
               wholeNumbers
-              dataDate={dataDate}
             />
+            {!chartData.some(row => chartSeries.some(({ value_field }) => typeof row[value_field] === "number")) && (
+              <p className="mt-2 text-[12px]" style={{ color: theme.colors.muted_text }}>
+                No discipline counts were reported for this update.
+              </p>
+            )}
             <Observations theme={theme} notes={Array.isArray(c.notes) ? (c.notes as string[]) : []} />
           </div>
-        ) : null;
+        );
         break;
       }
       if (widget.widget_id === "WGT-010") {
@@ -1851,6 +1880,39 @@ export function WidgetRenderer({
     case "lookahead_table":
     case "resource_table":
     case "financial_status_table": {
+      if (Array.isArray(c.sections) && c.sections.length) {
+        body = (
+          <div className="space-y-5">
+            {c.summary && typeof c.summary === "object" && (
+              <dl className="flex flex-wrap gap-x-6 gap-y-3">
+                {Object.entries(c.summary).filter(([key, value]) => !key.endsWith("_date") &&
+                  (typeof value === "number" || value === null)).map(([key, value]) => (
+                  <div key={key}>
+                    <dt className="text-[11px] capitalize" style={{ color: theme.colors.text_secondary }}>{key.replace(/_/g, " ")}</dt>
+                    <dd className="font-semibold tabular-nums">{formatCellValue(value, "count")}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {(c.sections as Rec[]).map((section, index) => (
+              <section key={section.section_id ?? index} className="space-y-2">
+                <h3 className="text-[13px] font-semibold">{section.title}</h3>
+                {typeof section.section_note === "string" && (
+                  <p className="text-[12px]" style={{ color: theme.colors.text_secondary }}>{section.section_note}</p>
+                )}
+                <DataTable
+                  theme={theme}
+                  columns={columnsOf(section)}
+                  rows={rowsOf(section)}
+                  maxHeight={420}
+                  emptyMessage={section.empty_state?.message ?? "No rows for this reporting update"}
+                />
+              </section>
+            ))}
+          </div>
+        );
+        break;
+      }
       // WGT-043 ships column_totals rather than a totals row.
       const totals = (c.totals as Rec) ?? (c.column_totals as Rec) ?? null;
       const notes = Array.isArray(c.notes) ? (c.notes as string[]) : [];

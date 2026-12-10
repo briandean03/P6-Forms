@@ -204,6 +204,7 @@ export function DataTable({
   printMatrix = false,
   matrixBand = false,
   blankUnassignedStatus = false,
+  emptyMessage,
 }: {
   theme: ThemeTokens;
   columns: TableColumn[];
@@ -217,8 +218,9 @@ export function DataTable({
   printMatrix?: boolean;
   matrixBand?: boolean;
   blankUnassignedStatus?: boolean;
+  emptyMessage?: string;
 }) {
-  if (!rows.length) {
+  if (!rows.length && emptyMessage === undefined) {
     return (
       <p className="text-[13px] py-6 text-center" style={{ color: theme.colors.muted_text }}>
         No rows for this reporting update
@@ -311,6 +313,13 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
+          {!rows.length && (
+            <tr>
+              <td colSpan={Math.max(columns.length, 1)} className="px-3 py-6 text-center" style={{ color: theme.colors.muted_text }}>
+                {emptyMessage}
+              </td>
+            </tr>
+          )}
           {rows.map((row, i) => {
             // Group header rows (e.g. WGT-020 trade groups) span the full width.
             if ((row as Record<string, unknown>).__group === true) {

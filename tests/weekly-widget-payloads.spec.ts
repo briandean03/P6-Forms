@@ -1,0 +1,128 @@
+import { expect, test } from '@playwright/test'
+
+const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-000000000001', dgt_projectid: 'P2', dgt_projectname: 'Test Project' }
+const widgets = [
+  { widget_id: 'WGT-013', title: 'Progress by Phase', type: 'data_table', content: {
+    columns: [
+      { field: 'phase_label', column_id: 'phase', label: 'Phase' },
+      { field: 'planned_percent_complete', label: 'Planned Progress %', data_type: 'number', align: 'right' },
+      { field: 'actual_percent_complete', label: 'Actual Progress %', data_type: 'number', align: 'right' },
+    ],
+    rows: [{ phase_label: 'AUH', planned_percent_complete: 25.1234, actual_percent_complete: null }],
+  } },
+  { widget_id: 'WGT-029', title: 'QA/QC Discipline Breakdown', type: 'bar_chart', content: {
+    data: [
+      { discipline_code: 'CIV', discipline_name: 'Civil', open_items_count: 11, overdue_items_count: null },
+      { discipline_code: 'MEP', discipline_name: 'MEP', open_items_count: 0, overdue_items_count: null },
+    ],
+    category_field: 'discipline_code',
+    category_label_field: 'discipline_name',
+    series: [
+      { key: 'open_items_count', label: 'Open Items', semantic_color: 'warning' },
+      { key: 'overdue_items_count', label: 'Open Over 14 Days', semantic_color: 'critical' },
+    ],
+  } },
+  { widget_id: 'WGT-050', title: 'Authority Document and Inspection Performance', type: 'data_table', content: {
+    summary: { documents_listed: 1, inspections_recorded: 0 },
+    sections: [
+      { title: 'Authority Document Performance', section_id: 'documents', columns: [
+        { key: 'document_type', label: 'Document Type' }, { key: 'submitted', label: 'Submitted' },
+      ], rows: [{ document_type: 'Building permit', submitted: null }] },
+      { title: 'Authority Inspection Performance', section_id: 'inspection', columns: [
+        { key: 'inspection_type', label: 'Inspection Type' },
+      ], rows: [], empty_state: { message: 'No inspections are available.' } },
+    ],
+  } },
+  { widget_id: 'WGT-005', title: 'Overall Engineering Status', type: 'composite', content: {
+    components: [
+      { component_type: 'donut_chart', data: [{ status_code: 'A', count: 2 }],
+        center_total: 10, percentage_base: 'total_transmittals', percentage_precision: 1,
+        separate_non_status_metrics: [
+          { key: 'planned_submissions_to_datadate', value: 8 },
+          { key: 'submitted_to_datadate', value: 3 },
+          { key: 'overdue_not_submitted', value: 0 },
+        ],
+      },
+      { component_type: 'data_table', title: 'Engineering Status Counts by Discipline',
+        columns: [{ key: 'discipline', label: 'Discipline' }, { key: 'total', label: 'Total' }],
+        rows: [{ discipline: 'CIV', total: 10 }], totals_row: { discipline: 'All Disciplines', total: 10 },
+      },
+    ],
+  } },
+]
+const olderWidgets = [
+  { ...widgets[0], content: { columns: [{ key: 'phase', label: 'Phase' }], rows: [{ phase: 'Construction' }] } },
+  { ...widgets[1], type: 'grouped_bar_chart', content: {
+    rows: [{ discipline_code: 'STR', open_items_count: 7, overdue_items_count: 1 }],
+    totals: { closed_items_count: 18 },
+  } },
+  { ...widgets[2], content: { columns: [{ key: 'requirement', label: 'Requirement' }], rows: [{ requirement: 'Design review' }] } },
+  { ...widgets[3], content: { components: [{ component_type: 'donut_chart',
+    submission_annotation: { planned_submissions_to_datadate: 12 },
+    content: { data: [{ status_code: 'B', count: 7 }] },
+  }] } },
+]
+const structures = [57, 56].map(week => ({
+  structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week,
+  data_date: week === 57 ? '2026-10-18' : '2026-10-11', dashboard_title: 'Weekly dashboard',
+  is_approved: true, design_id: 'test-design', structure_version: '1',
+  structure_plan: { pages: [{ page_id: 'summary', title: 'Summary', widgets: widgets.map((widget, index) => ({
+    widget_id: widget.widget_id, display_order: index, grid: { column_span: 12 },
+  })) }] },
+}))
+
+test('weekly dashboard renders populated and missing values across widget payload formats', async ({ page }) => {
+  await page.route('https://sample.supabase.co/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const table = url.pathname.split('/').pop()
+    let data: unknown = []
+    if (table === 'dbp6_0000_projectdata') data = request.headers().accept?.includes('object') ? project : [project]
+    if (table === 'p6_project_mapping') data = { schema_name: 'other_project' }
+    if (table === 'dbp6_0008_dashboard_structures') {
+      const id = url.searchParams.get('structure_id')
+      data = id ? structures.find(row => `eq.${row.structure_id}` === id) : structures
+    }
+    if (table === 'dbp6_0008_dashboard_designs') {
+      data = { design_id: 'test-design', design_name: 'Test design', design_version: '1', design_specification: {} }
+    }
+    if (table === 'dbp6_0008_dashboard_widgets') {
+      const week = url.searchParams.get('report_id') === 'eq.r57' ? 57 : 56
+      data = (week === 57 ? widgets : olderWidgets).map((ast, index) => ({
+        widget_id: ast.widget_id, report_id: `r${week}`, structure_id: `s${week}`, project_id: 'P2',
+        widget_type: ast.type, widget_title: ast.title, widget_ast: JSON.stringify(ast),
+        widget_record_id: `w${week}-${index}`, widget_order: index, page_id: 'summary', data_status: 'partial',
+      }))
+    }
+    await route.fulfill({ json: data })
+  })
+
+  await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`)
+  const phase = page.getByRole('region', { name: 'Progress by Phase' })
+  await expect(phase.getByRole('cell')).toHaveText(['AUH', '25.12', '—'])
+  const quality = page.getByRole('region', { name: 'QA/QC Discipline Breakdown' })
+  await expect(quality.locator('svg').getByText('Civil', { exact: true })).toBeVisible()
+  await expect(quality.locator('svg').getByText('11', { exact: true })).toBeVisible()
+  await quality.locator('svg rect[fill="transparent"]').last().hover()
+  await expect(quality).toContainText('Open Items: 0')
+  await expect(quality).toContainText('Open Over 14 Days: —')
+  const authority = page.getByRole('region', { name: 'Authority Document and Inspection Performance' })
+  await expect(authority.getByRole('cell', { name: 'Building permit' })).toBeVisible()
+  await expect(authority.getByRole('cell', { name: '—', exact: true })).toHaveCount(1)
+  await expect(authority.getByRole('columnheader', { name: 'Inspection Type' })).toBeVisible()
+  await expect(authority.getByRole('cell', { name: 'No inspections are available.' })).toBeVisible()
+  const engineering = page.getByRole('region', { name: 'Overall Engineering Status' })
+  await expect(engineering.getByText('20.0%', { exact: true })).toBeVisible()
+  await expect(engineering.getByText('Planned submissions to data date').locator('..')).toContainText('8')
+  await expect(engineering.getByText('Submitted to data date', { exact: true }).locator('..')).toContainText('3')
+  await expect(engineering.getByText('Overdue — not submitted').locator('..')).toContainText('0')
+  await expect(engineering.getByText('Under review over 14 days').locator('..')).toContainText('—')
+  await expect(engineering.getByRole('cell', { name: 'All Disciplines' })).toBeVisible()
+
+  await page.getByRole('combobox').selectOption('s56')
+  await expect(phase.getByRole('cell', { name: 'Construction' })).toBeVisible()
+  await expect(quality.locator('svg').getByText('STR', { exact: true })).toBeVisible()
+  await expect(quality.locator('svg').getByText('Total', { exact: true })).toBeVisible()
+  await expect(authority.getByRole('cell', { name: 'Design review' })).toBeVisible()
+  await expect(engineering.getByText('Planned submissions to data date').locator('..')).toContainText('12')
+})
