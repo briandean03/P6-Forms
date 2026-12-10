@@ -1,6 +1,7 @@
 import { formatReportNarrative, formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import type { ProjectData, Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
+import { orderReportPhases, REPORT_PHASE_NAMES } from '@/lib/reportPhases'
 import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, isUnassignedA3Label, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, withoutUnassignedA3Entries, type Metric } from '@/lib/a3ReportPresentation'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
@@ -4697,7 +4698,7 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
 
   if (type.includes('table')) {
     const tableRows = (c.rows ?? c.activities ?? c.items ?? c.data ?? []) as Record<string, unknown>[]
-    const rows = widgetId === 'WGT-013' ? orderA3Phases(tableRows)
+    const rows = widgetId === 'WGT-013' ? orderReportPhases(tableRows)
       : isKpiComparison && kpis !== null ? tableRows.filter(row => kpis.includes(kpiNameOf(row))) : tableRows
     if (!rows.length) return noData
     const columns = toColSpecs((c.columns ?? Object.keys(rows[0])) as unknown[])
@@ -5128,33 +5129,14 @@ function A3SimpleTable({ columns, rows, numericFrom = 1, footer }: { columns: Co
   </table>
 }
 
-const A3_PHASE_NAMES: Record<string, string> = {
-  GN: 'General', EN: 'Engineering', CN: 'Construction', HO: 'Handover',
-  AUH: 'Authorities', FTC: 'Testing & Commissioning',
-}
-
-function orderA3Phases(rows: Record<string, unknown>[]) {
-  const phaseOrder = Object.keys(A3_PHASE_NAMES)
-  const phaseCodes: Record<string, string> = {
-    GENERAL: 'GN', ENGINEERING: 'EN', CONSTRUCTION: 'CN', HANDOVER: 'HO',
-    AUTHORITIES: 'AUH', 'AUTHORITY APPROVALS': 'AUH', 'TESTING & COMMISSIONING': 'FTC', 'TESTING AND COMMISSIONING': 'FTC',
-  }
-  const phaseRank = (row: Record<string, unknown>) => {
-    const phase = String(row.phase_code ?? row.phase ?? row.phase_name ?? '').trim().toUpperCase()
-    const rank = phaseOrder.indexOf(phaseCodes[phase] ?? phase)
-    return rank < 0 ? phaseOrder.length : rank
-  }
-  return [...rows].sort((a, b) => phaseRank(a) - phaseRank(b))
-}
-
 function A3PhaseAndWeekly({ phase, weekly }: { phase?: DashboardWidget; weekly?: DashboardWidget }) {
   const phaseContent = widgetContent(phase)
-  const phaseRows = orderA3Phases(contentRows(phaseContent, 'rows', 'data', 'items'))
+  const phaseRows = orderReportPhases(contentRows(phaseContent, 'rows', 'data', 'items'))
   const phaseColumns = (phaseContent.columns ? toColSpecs(phaseContent.columns as unknown[]) : phaseRows[0] ? toColSpecs(Object.keys(phaseRows[0])) : []).slice(0, 3)
   const phaseKey = phaseColumns.find(column => /^phase(?:[ _](?:code|name|label))?$/i.test(column.key))?.key
   const namedPhaseRows = phaseKey ? phaseRows.map(row => {
     const phase = String(row.phase_name || row[phaseKey] || row.phase_code || '').trim()
-    return { ...row, [phaseKey]: A3_PHASE_NAMES[phase.toUpperCase()] ?? phase }
+    return { ...row, [phaseKey]: REPORT_PHASE_NAMES[phase.toUpperCase()] ?? phase }
   }) : phaseRows
   const weeklyContent = widgetContent(weekly)
   const xKey = String(weeklyContent.category_field ?? weeklyContent.x_key ?? 'week_label')

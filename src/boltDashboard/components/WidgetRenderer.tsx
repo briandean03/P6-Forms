@@ -1,3 +1,4 @@
+import { orderReportPhases } from '@/lib/reportPhases';
 import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
 import { preferredWidgetSpan, widgetSpanClass } from '../utils/widgetLayout';
 import { repeatsAcrossFloors } from '../utils/repeatingFloors';
@@ -2015,6 +2016,7 @@ export function WidgetRenderer({
           || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));
         columns.splice(activityIndex < 0 ? columns.length : activityIndex + 1, 0, ...extraColumns);
       }
+      const tableRows = wgt20Rows ?? rowsOf(c);
       body = (
         <div>
           {wgt20Toggle}
@@ -2023,7 +2025,7 @@ export function WidgetRenderer({
             columns={columns}
             blankUnassignedStatus={widget.widget_id === "WGT-030"}
             printMatrix={widget.widget_id === "WGT-020"}
-            rows={wgt20Rows ?? rowsOf(c)}
+            rows={widget.widget_id === "WGT-013" ? orderReportPhases(tableRows) : tableRows}
             totals={wgt35Totals ?? totals}
             maxHeight={420}
             dataDate={dataDate}

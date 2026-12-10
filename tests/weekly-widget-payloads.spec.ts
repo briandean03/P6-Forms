@@ -8,7 +8,15 @@ const widgets = [
       { field: 'planned_percent_complete', label: 'Planned Progress %', data_type: 'number', align: 'right' },
       { field: 'actual_percent_complete', label: 'Actual Progress %', data_type: 'number', align: 'right' },
     ],
-    rows: [{ phase_label: 'AUH', planned_percent_complete: 25.1234, actual_percent_complete: null }],
+    rows: [
+      { phase_label: 'AUH', planned_percent_complete: 25.1234, actual_percent_complete: null },
+      { phase_label: 'ML' },
+      { phase_label: 'CN' },
+      { phase_code: 'EN', phase_label: 'EN' },
+      { phase_label: 'FTC' },
+      { phase_code: 'GN', phase_label: 'GN' },
+      { phase_label: 'HO' },
+    ],
   } },
   { widget_id: 'WGT-029', title: 'QA/QC Discipline Breakdown', type: 'bar_chart', content: {
     data: [
@@ -99,7 +107,8 @@ test('weekly dashboard renders populated and missing values across widget payloa
 
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`)
   const phase = page.getByRole('region', { name: 'Progress by Phase' })
-  await expect(phase.getByRole('cell')).toHaveText(['AUH', '25.12', '—'])
+  await expect(phase.locator('tbody tr > td:first-child')).toHaveText(['GN', 'EN', 'CN', 'HO', 'AUH', 'FTC', 'ML'])
+  await expect(phase.getByRole('row', { name: /AUH/ }).getByRole('cell')).toHaveText(['AUH', '25.12', '—'])
   const quality = page.getByRole('region', { name: 'QA/QC Discipline Breakdown' })
   await expect(quality.locator('svg').getByText('Civil', { exact: true })).toBeVisible()
   await expect(quality.locator('svg').getByText('11', { exact: true })).toBeVisible()
