@@ -1303,13 +1303,17 @@ export function WidgetRenderer({
           : Array.isArray(c.items)
             ? (c.items as Rec[])
             : []
-      ).filter(
-        (k) =>
-          !(
-            widget.widget_id === "WGT-031" &&
-            ["planned manpower", "manpower variance %"].includes(String(k.label ?? "").trim().toLowerCase())
-          ),
-      );
+      ).filter(k => {
+        const label = String(k.label ?? "").trim().toLowerCase();
+        if (widget.widget_id === "WGT-031") {
+          return !["planned manpower", "manpower variance %"].includes(label);
+        }
+        if (widget.widget_id === "WGT-048") {
+          return !["unverified_reported_approval_count", "approved_with_conditions"].includes(String(k.key))
+            && !["reported approved (unverified)", "approved with conditions"].includes(label);
+        }
+        return true;
+      });
       const notes = Array.isArray(c.observations) ? (c.observations as string[]) : [];
       const footnote = typeof c.footnote === "string" ? c.footnote : null;
       const summary = typeof c.summary === "string" ? c.summary : null;

@@ -6,7 +6,7 @@ const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-0000000000
 const url = `/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`
 const structures = [56, 55].map(week => ({
   is_approved: true, created_at: '2026-11-27T04:00:00Z', id: week, structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week, data_date: week === 56 ? '2026-10-12' : '2026-10-05', dashboard_title: `Construction intelligence week ${week}`, structure_version: '1', design_id: `d${week}`,
-  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
+  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047', 'WGT-049', 'WGT-048'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
 }))
 
 for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt dashboard: ${mode}`, async ({ page }, testInfo) => {
@@ -160,6 +160,14 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
             { period_end: '2026-09-22', materials: 20 },
           ],
         } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-049', widget_type: 'status_summary', widget_title: 'Authority Approval Register and Exceptions', content: {} } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-048', widget_type: 'kpi_group', widget_title: 'Authority Approval Overall Status', content: {
+          kpis: [
+            { key: 'total_required', label: 'Total Approvals Required', value: 52 },
+            { key: 'unverified_reported_approval_count', label: 'Reported Approved (Unverified)', value: 1 },
+            { key: 'approved_with_conditions', label: 'Approved with Conditions', value: 0 },
+          ],
+        } } as typeof widgets[number])
         if (mode === 'matrix') {
           const matrix = widgets.find(widget => widget.widget_id === 'WGT-020')!.content as any
           matrix.columns.unshift({ key: 'serial_no', label: 'No.' })
@@ -191,6 +199,25 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.getByLabel('Select reporting week').locator('option')).toHaveCount(2)
     await expect(page.getByLabel('Select reporting week')).toHaveValue('s56')
     await expect(page.getByText('Widgets without a matching section:', { exact: false })).toHaveCount(0)
+    const approvalSummary = page.getByRole('region', { name: 'Authority Approval Overall Status' })
+    const approvalRegister = page.getByRole('region', { name: 'Authority Approval Register and Exceptions' })
+    const checkApprovalLayout = async () => {
+      await expect(approvalSummary).toContainText('Total Approvals Required')
+      await expect(approvalSummary).not.toContainText('Reported Approved (Unverified)')
+      await expect(approvalSummary).not.toContainText('Approved with Conditions')
+      await expect(approvalSummary).toHaveClass(/col-span-12/)
+      await expect(approvalRegister).toHaveClass(/col-span-12/)
+      const { adjacent, summary, register } = await approvalSummary.evaluate(element => {
+        const next = element.closest('.bolt-print-item')?.nextElementSibling
+          ?.querySelector('[aria-label="Authority Approval Register and Exceptions"]')
+        return { adjacent: !!next, summary: element.getBoundingClientRect().toJSON(), register: next?.getBoundingClientRect().toJSON() }
+      })
+      expect(adjacent).toBe(true)
+      expect(register.y).toBeGreaterThanOrEqual(summary.bottom - 1)
+      expect(Math.abs(register.x - summary.x)).toBeLessThan(2)
+      expect(Math.abs(register.width - summary.width)).toBeLessThan(2)
+    }
+    await checkApprovalLayout()
     await expect(page.getByRole('region', { name: 'Weekly narrative' })).toContainText(`Concrete pour week 56`)
     await expect(page.getByRole('region', { name: 'Key risks' })).toContainText('Cladding procurement')
     const exceptions = page.getByRole('region', { name: 'QA/QC Open Exceptions' })
@@ -319,6 +346,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(selection.getByRole('button', { name: 'Plumbing', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('heading', { name: 'Construction Intelligence Dashboard' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Executive overview 55' })).toBeVisible()
+    await checkApprovalLayout()
     const submissions = page.getByRole('region', { name: 'Engineering Submission Summary' })
     const engineering = submissions.getByRole('region', { name: 'Engineering', exact: true })
     const construction = submissions.getByRole('region', { name: 'Construction', exact: true })

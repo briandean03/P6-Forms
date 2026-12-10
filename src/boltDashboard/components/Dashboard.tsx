@@ -184,7 +184,15 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
       if (ONLINE_HIDDEN_WIDGETS.has(w.widget_id)) continue;
       (map[w.page_id] ??= []).push(applyActivityDetails(w, activityDetails));
     }
-    for (const k of Object.keys(map)) map[k].sort((a, b) => a.widget_order - b.widget_order);
+    for (const pageWidgets of Object.values(map)) {
+      pageWidgets.sort((a, b) => a.widget_order - b.widget_order);
+      const registerIndex = pageWidgets.findIndex(widget => widget.widget_id === "WGT-049");
+      const statusWidget = pageWidgets.find(widget => widget.widget_id === "WGT-048");
+      if (statusWidget && registerIndex >= 0) {
+        const [register] = pageWidgets.splice(registerIndex, 1);
+        pageWidgets.splice(pageWidgets.indexOf(statusWidget) + 1, 0, register);
+      }
+    }
     return map;
   }, [widgets, activityDetails]);
 

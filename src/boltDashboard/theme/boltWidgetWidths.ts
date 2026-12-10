@@ -46,8 +46,8 @@ export const BOLT_WIDGET_WIDTHS: Readonly<Record<string, number>> = {
   "WGT-045": 12,
   "WGT-046": 12,
   "WGT-047": 6,
-  "WGT-048": 6,
-  "WGT-049": 6,
+  "WGT-048": 12,
+  "WGT-049": 12,
   "WGT-050": 12,
   "WGT-051": 12
 };
