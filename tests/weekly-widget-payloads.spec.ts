@@ -46,9 +46,10 @@ const widgets = [
       { component_type: 'donut_chart', data: [{ status_code: 'A', count: 2 }],
         center_total: 10, percentage_base: 'total_transmittals', percentage_precision: 1,
         separate_non_status_metrics: [
-          { key: 'planned_submissions_to_datadate', value: 8 },
-          { key: 'submitted_to_datadate', value: 3 },
-          { key: 'overdue_not_submitted', value: 0 },
+          { key: 'planned_submissions_to_datadate', label: 'Planned Submissions to Data Date', value: 8 },
+          { key: 'submitted_to_datadate', label: 'Actual Submissions to Data Date', value: 3 },
+          { key: 'overdue_not_submitted', label: 'Overdue Submissions (Not Submitted)', value: 0 },
+          { key: 'awaiting_verification', label: 'Awaiting verification', value: null },
         ],
       },
       { component_type: 'data_table', title: 'Engineering Status Counts by Discipline',
@@ -66,7 +67,7 @@ const olderWidgets = [
   } },
   { ...widgets[2], content: { columns: [{ key: 'requirement', label: 'Requirement' }], rows: [{ requirement: 'Design review' }] } },
   { ...widgets[3], content: { components: [{ component_type: 'donut_chart',
-    submission_annotation: { planned_submissions_to_datadate: 12 },
+    submission_annotation: { planned_submissions_to_datadate: 12, under_review_over_14_days: 4 },
     content: { data: [{ status_code: 'B', count: 7 }] },
   }] } },
 ]
@@ -122,10 +123,12 @@ test('weekly dashboard renders populated and missing values across widget payloa
   await expect(authority.getByRole('cell', { name: 'No inspections are available.' })).toBeVisible()
   const engineering = page.getByRole('region', { name: 'Overall Engineering Status' })
   await expect(engineering.getByText('20.0%', { exact: true })).toBeVisible()
-  await expect(engineering.getByText('Planned submissions to data date').locator('..')).toContainText('8')
-  await expect(engineering.getByText('Submitted to data date', { exact: true }).locator('..')).toContainText('3')
-  await expect(engineering.getByText('Overdue — not submitted').locator('..')).toContainText('0')
-  await expect(engineering.getByText('Under review over 14 days').locator('..')).toContainText('—')
+  await expect(engineering.getByText('Planned Submissions to Data Date', { exact: true }).locator('..')).toContainText('8')
+  await expect(engineering.getByText('Actual Submissions to Data Date', { exact: true }).locator('..')).toContainText('3')
+  await expect(engineering.getByText('Overdue Submissions (Not Submitted)', { exact: true }).locator('..')).toContainText('0')
+  await expect(engineering.getByText('Awaiting verification', { exact: true }).locator('..')).toContainText('—')
+  await expect(engineering.getByText('Under review over 14 days')).toHaveCount(0)
+  await expect(engineering.getByText('Status C not resubmitted over 14 days', { exact: true })).toHaveCount(0)
   await expect(engineering.getByRole('cell', { name: 'All Disciplines' })).toBeVisible()
 
   await page.getByRole('combobox').selectOption('s56')
@@ -134,4 +137,5 @@ test('weekly dashboard renders populated and missing values across widget payloa
   await expect(quality.locator('svg').getByText('Total', { exact: true })).toBeVisible()
   await expect(authority.getByRole('cell', { name: 'Design review' })).toBeVisible()
   await expect(engineering.getByText('Planned submissions to data date').locator('..')).toContainText('12')
+  await expect(engineering.getByText('Under review over 14 days', { exact: true }).locator('..')).toContainText('4')
 })

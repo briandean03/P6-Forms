@@ -523,7 +523,14 @@ export function WidgetRenderer({
     const metrics = Array.isArray(donutContent.separate_non_status_metrics)
       ? (donutContent.separate_non_status_metrics as Rec[])
       : [];
-    const metricValues = new Map(metrics.map(metric => [metric.key, metric.value]));
+    const annotationCards = new Map<string, { label?: string; value: unknown }>(
+      Object.entries(submissionAnnotation).map(([key, value]) => [key, { value }]),
+    );
+    for (const { key, label, value } of metrics) {
+      if (typeof key === "string" && key.trim()) {
+        annotationCards.set(key, { label: typeof label === "string" ? label : undefined, value });
+      }
+    }
     const tableComp = components.find(
       (comp) => comp.component_type === "data_table",
     );
@@ -533,16 +540,9 @@ export function WidgetRenderer({
       typeof donutContent.center_total === "number" ? donutContent.center_total : undefined;
     const percentagePrecision = typeof donutContent.percentage_precision === "number"
       ? Math.max(0, Math.min(2, donutContent.percentage_precision)) : undefined;
-    const annotationCards: [string, string][] = [
-      ["planned_submissions_to_datadate", "Planned submissions to data date"],
-      ["submitted_to_datadate", "Submitted to data date"],
-      ["overdue_not_submitted", "Overdue — not submitted"],
-      ["under_review_over_14_days", "Under review over 14 days"],
-      ["status_c_not_resubmitted_over_14_days", "Status C not resubmitted over 14 days"],
-    ];
     body = (
       <div className="space-y-5">
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+        <div className={annotationCards.size ? "grid grid-cols-1 lg:grid-cols-5 gap-6 items-start" : undefined}>
           <div className="lg:col-span-3">
             <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
               {String(donutComp?.title ?? "")}
@@ -562,22 +562,22 @@ export function WidgetRenderer({
               }
             />
           </div>
-          <div className="lg:col-span-2 grid grid-cols-1 gap-2.5">
-            {annotationCards.map(([key, label]) => (
+          {annotationCards.size > 0 && <div className="lg:col-span-2 grid grid-cols-1 gap-2.5">
+            {Array.from(annotationCards, ([key, { label, value }]) => (
               <div
                 key={key}
                 className="flex items-baseline justify-between gap-3 px-3.5 py-2.5"
                 style={{ background: theme.colors.surface_secondary ?? "#F4F3F8", borderRadius: radius(theme, "kpi_card") }}
               >
                 <span className="text-[11px] font-medium leading-4" style={{ color: theme.colors.text_secondary }}>
-                  {label}
+                  {label || key.replace(/_/g, " ").replace(/datadate/g, "data date").replace(/^./, first => first.toUpperCase())}
                 </span>
                 <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: theme.colors.text_primary }}>
-                  {formatCellValue(metricValues.has(key) ? metricValues.get(key) : submissionAnnotation[key], "count")}
+                  {formatCellValue(value, "count")}
                 </span>
               </div>
             ))}
-          </div>
+          </div>}
         </div>
         {tableColumns.length > 0 && (
           <section>
