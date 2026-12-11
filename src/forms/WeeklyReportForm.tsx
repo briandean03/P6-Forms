@@ -18,7 +18,7 @@ import { selectWeeklyDesign, normaliseWeeklyDesign, weeklyColor, weeklySeriesCol
 import { designNumber } from '@/lib/dashboardDesign'
 import { prepareWeeklyTable, visibleWeeklyColumns, prepareWeeklyChart, weeklyScheduleDelayHeadline, type ReportChartSeries } from '@/lib/weeklyReportPresentation'
 import { allWeeklyRows, weeklyReportOptions, disciplineLookup, type ReportIndexRow } from '@/lib/weeklyReportData'
-import { schemaClient } from '@/lib/supabase'
+import { schemaClient, supabase } from '@/lib/supabase'
 import { useNotification } from '@/hooks/useNotification'
 import { Notification } from '@/components/Notification'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
@@ -1135,6 +1135,7 @@ export function WeeklyReportForm({
   schemaName: string
 }) {
   const [weekOptions, setWeekOptions] = useState<WeekOption[]>([])
+  const [currentWeekReadiness, setCurrentWeekReadiness] = useState<{ week: number; state: 'waiting' | 'ready' | 'unavailable' } | null>(null)
   const [selectedReportId, setSelectedReportId] = useState<string>('')
   const [sections, setSections] = useState<WeeklyReportSection[]>([])
   const [loadingOptions, setLoadingOptions] = useState(false)
@@ -1165,7 +1166,9 @@ export function WeeklyReportForm({
   // report immediately and ignore late responses when projects/schemas switch.
   useEffect(() => {
     let cancelled = false
+    let readinessTimer: number | undefined
     setWeekOptions([])
+    setCurrentWeekReadiness(null)
     setSelectedReportId('')
     setSections([])
     setDesignRows([])
@@ -1188,7 +1191,7 @@ export function WeeklyReportForm({
           allWeeklyRows<ReportIndexRow>(() => client.from('dbp6_0008_weekly_reports_calculations').select('report_id, week_num, data_date, report_type').eq('project_id', projectTextId).order('data_date', { ascending: false }).order('id', { ascending: true })),
           client.from('dbp6_0008_weekly_report_design').select('*').eq('project_id', projectTextId).eq('is_active', true).eq('is_approved', true),
           client.from('dbp6_0008_weekly_report_design').select('*').is('project_id', null).eq('is_active', true).eq('is_approved', true),
-          client.from('dbp6_0000_projectdata').select('dgt_projectname').eq(projectId ? 'dgt_dbp6bd00projectdataid' : 'dgt_projectid', projectId || projectTextId).maybeSingle(),
+          client.from('dbp6_0000_projectdata').select('dgt_projectname,dgt_current_weeknum').eq(projectId ? 'dgt_dbp6bd00projectdataid' : 'dgt_projectid', projectId || projectTextId).maybeSingle(),
           allWeeklyRows<{ discipline_code: string | null; discipline_name: string | null }>(() => client.from('dbp6_0018_discipline').select('discipline_code, discipline_name').order('discipline_code', { ascending: true }).order('id', { ascending: true })),
         ])
         if (cancelled) return
@@ -1197,7 +1200,7 @@ export function WeeklyReportForm({
         if (catalogue.error || options.error) showError('Some report weeks could not be loaded. Showing the available report records.')
         let details = project
         if (!details.error && !details.data && projectId) {
-          details = await client.from('dbp6_0000_projectdata').select('dgt_projectname').eq('dgt_projectid', projectTextId).maybeSingle()
+          details = await client.from('dbp6_0000_projectdata').select('dgt_projectname,dgt_current_weeknum').eq('dgt_projectid', projectTextId).maybeSingle()
         }
         if (cancelled) return
         setProjectName(details.data?.dgt_projectname?.trim() ?? '')
@@ -1205,8 +1208,34 @@ export function WeeklyReportForm({
         if (details.error || disciplineRows.error) showError('Some project or discipline names could not be loaded. Original identifiers are shown where names are unavailable.')
         if (projectDesigns.error || sharedDesigns.error) showError('Weekly report design could not be loaded. Using fallback styling.')
         setDesignRows([...(projectDesigns.data ?? []), ...(sharedDesigns.data ?? [])])
-        setWeekOptions(opts)
-        setSelectedReportId(opts.find(option => option.report_id === new URL(window.location.href).searchParams.get('report'))?.report_id ?? opts[0]?.report_id ?? '')
+        const currentWeek: number | null = details.data?.dgt_current_weeknum ?? null
+        const requested = new URL(window.location.href).searchParams.get('report')
+        if (currentWeek == null) {
+          setWeekOptions(opts)
+          setSelectedReportId(opts.find(option => option.report_id === requested)?.report_id ?? opts[0]?.report_id ?? '')
+        } else {
+          const otherWeeks = opts.filter(option => option.week_num !== currentWeek)
+          async function refreshReadiness(week: number, initial: boolean) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const { data, error } = await (supabase as any).rpc('weekly_report_readiness', {
+              p_schema_name: schemaName, p_project_id: projectTextId, p_week_num: week,
+            })
+            if (cancelled) return
+            const readyWeeks = weeklyReportOptions([], error ? [] : (data ?? []) as ReportIndexRow[])
+            const visible = [...readyWeeks, ...otherWeeks]
+            setWeekOptions(visible)
+            setCurrentWeekReadiness({ week, state: error ? 'unavailable' : readyWeeks.length ? 'ready' : 'waiting' })
+            setSelectedReportId(previous => (
+              visible.find(option => option.report_id === (initial ? requested : previous))?.report_id
+              ?? visible[0]?.report_id ?? ''
+            ))
+            if (!readyWeeks.length) {
+              readinessTimer = window.setTimeout(() => { void refreshReadiness(week, false) }, 10_000)
+            }
+          }
+          await refreshReadiness(currentWeek, true)
+        }
+        if (cancelled) return
         setLoadedScope(scopeKey)
       } catch (err) {
         if (!cancelled) {
@@ -1218,7 +1247,10 @@ export function WeeklyReportForm({
       }
     }
     void fetchOptions()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      window.clearTimeout(readinessTimer)
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, projectTextId, schemaName, scopeKey])
 
@@ -1401,6 +1433,16 @@ export function WeeklyReportForm({
           </span>
         )}
       </div>
+
+      {loadedScope === scopeKey && currentWeekReadiness && (
+        <p role="status" className={`no-print mb-4 text-sm ${currentWeekReadiness.state === 'ready' ? 'text-emerald-700' : 'text-gray-600'}`}>
+          {currentWeekReadiness.state === 'ready'
+            ? `The Week ${currentWeekReadiness.week} report is ready.`
+            : currentWeekReadiness.state === 'unavailable'
+              ? `Readiness for Week ${currentWeekReadiness.week} could not be verified. Checking again automatically.`
+              : `The Week ${currentWeekReadiness.week} report will appear when the dashboard and report are ready.`}
+        </p>
+      )}
 
       {/* Two-column layout: sticky in-page nav + report content */}
       <div className="flex gap-6 items-start">

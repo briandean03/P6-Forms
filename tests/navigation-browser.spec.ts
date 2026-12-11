@@ -16,6 +16,7 @@ test.beforeEach(async ({ page }) => {
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
     if (table === 'dbp6_0008_weekly_report_sections') data = sections
     if (table === 'dbp6_0008_weekly_reports_calculations') data = [{ ...sections[0], report_type: 'Weekly Progress Report', updated_at: '2026-01-01' }]
+    if (table === 'weekly_report_readiness') data = [{ report_id: 'r54', week_num: 54, data_date: '2026-09-27' }]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
   })
 })
@@ -51,6 +52,35 @@ test('section clicks replace history; Back/Forward and refresh restore the proje
   await expect(page.getByRole('button', { name: 'Open Project', exact: true })).toBeVisible()
   expect(new URL(page.url()).hash).toBe('')
   expect(errors).toEqual([])
+})
+
+test('current week appears only after report readiness is confirmed', async ({ page }) => {
+  let ready = false
+  const previous = { ...sections[0], report_id: 'r53', week_num: 53, data_date: '2026-09-20', title: 'Previous report section' }
+  const loadedReportIds: string[] = []
+  await page.route('**/rest/v1/dbp6_0008_weekly_report_sections**', route => {
+    const report = new URL(route.request().url()).searchParams.get('report_id')
+    if (report) loadedReportIds.push(report)
+    return route.fulfill({ json: report === 'eq.r53' ? [previous] : report === 'eq.r54' ? sections : [...sections, previous] })
+  })
+  await page.route('**/rest/v1/rpc/weekly_report_readiness', route => {
+    expect(route.request().postDataJSON()).toEqual({ p_schema_name: 'test_schema', p_project_id: 'P2', p_week_num: 54 })
+    return route.fulfill({ json: ready ? [{ report_id: 'r54', week_num: 54, data_date: '2026-09-27' }] : [] })
+  })
+  await page.clock.install()
+  await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=weekly_report&report=r54`)
+  const dropdown = page.getByRole('combobox')
+  await expect(dropdown).toHaveValue('r53')
+  await expect(dropdown.getByRole('option', { name: /Week 54/ })).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('The Week 54 report will appear')
+  await expect(page.getByText('Previous report section', { exact: true }).first()).toBeVisible()
+  expect(loadedReportIds).not.toContain('eq.r54')
+  ready = true
+  await page.clock.fastForward(10_000)
+  await expect(page.getByRole('status')).toHaveText('The Week 54 report is ready.')
+  await expect(dropdown).toHaveValue('r53')
+  await dropdown.selectOption('r54')
+  await expect(page.locator('#section-SEC-012')).toBeVisible()
 })
 
 test('sync sequence disables duplicates and stops visibly at a rejected webhook', async ({ page }) => {
