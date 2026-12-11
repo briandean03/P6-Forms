@@ -3,6 +3,7 @@
 -- React subscribes to job progress via Realtime.
 -- Where dbp6_reporting_flow_status exists, workflows 151 and 152 must write
 -- their terminal status with the incoming pipeline_run_id and flow codes wb151/wb152.
+-- A completed 152 status is authoritative for dispatching 155 on tracked jobs.
 
 BEGIN;
 
@@ -129,12 +130,15 @@ BEGIN
       followup_status := NULL;
       IF tracking_schema IS NOT NULL THEN
         EXECUTE format($q$
-          SELECT max(status) FILTER (WHERE lower(flow_code) IN ('wb151', '151')),
-                 max(status) FILTER (WHERE lower(flow_code) IN ('wb152', '152'))
+          SELECT (array_agg(status ORDER BY completed_at DESC NULLS LAST, created_at DESC)
+                    FILTER (WHERE lower(btrim(flow_code)) IN ('wb151', '151')))[1],
+                 (array_agg(status ORDER BY completed_at DESC NULLS LAST, created_at DESC)
+                    FILTER (WHERE lower(btrim(flow_code)) IN ('wb152', '152')))[1]
           FROM %I.dbp6_reporting_flow_status
           WHERE pipeline_run_id = $1 AND project_id = $2
+            AND (report_id = $3 OR report_id IS NULL)
         $q$, tracking_schema)
-        INTO widget_status, followup_status USING job.pipeline_run_id, job.project_id;
+        INTO widget_status, followup_status USING job.pipeline_run_id, job.project_id, job.report_id;
       END IF;
 
       IF (job.active_webhook IS NULL AND widget_status IN ('failed', 'cancelled'))
@@ -147,25 +151,37 @@ BEGIN
         CONTINUE;
       END IF;
 
+      IF job.active_webhook = 152 AND tracking_schema IS NOT NULL THEN
+        -- The dispatch response is only a transport result. Wait for n8n's
+        -- terminal status for this run, even if the HTTP response failed.
+        IF followup_status = 'completed' THEN
+          dispatched_request_id := net.http_post(url := webhook_155, body := request_body, timeout_milliseconds := 30000);
+          UPDATE public.dbp6_0008_report_jobs
+          SET active_webhook = 155, webhook_request_id = dispatched_request_id,
+              progress = 'Webhook 152 completed. Webhook 155 dispatched.', updated_at = now()
+          WHERE job_id = job.job_id;
+        ELSE
+          UPDATE public.dbp6_0008_report_jobs
+          SET progress = 'Waiting for webhook 152 completion in Supabase.', updated_at = now()
+          WHERE job_id = job.job_id;
+        END IF;
+        CONTINUE;
+      END IF;
+
       IF job.webhook_request_id IS NOT NULL THEN
         SELECT status_code, coalesce(error_msg, CASE WHEN timed_out THEN 'Request timed out' END)
         INTO http_status, http_error
         FROM net._http_response WHERE id = job.webhook_request_id;
 
-        -- An acknowledged or timed-out request can still be processing in n8n.
-        -- An explicit workflow result takes precedence for 152.
-        IF NOT (job.active_webhook = 152 AND followup_status IS NOT DISTINCT FROM 'completed') THEN
-          IF (http_error IS NOT NULL OR (http_status IS NOT NULL AND http_status NOT IN (200, 202)))
-            AND (job.active_webhook = 155 OR (http_error IS NULL AND http_status <> 524) OR tracking_schema IS NULL) THEN
-            UPDATE public.dbp6_0008_report_jobs
-            SET status = 'failed', error_message = format('Webhook %s: %s.', job.active_webhook,
-                  coalesce(http_error, 'HTTP ' || http_status)), updated_at = now()
-            WHERE job_id = job.job_id;
-            CONTINUE;
-          END IF;
-          IF http_status IS NULL OR http_status NOT IN (200, 202) THEN CONTINUE; END IF;
-          IF job.active_webhook = 152 AND tracking_schema IS NOT NULL THEN CONTINUE; END IF;
+        IF (http_error IS NOT NULL OR (http_status IS NOT NULL AND http_status NOT IN (200, 202)))
+          AND (job.active_webhook = 155 OR (http_error IS NULL AND http_status <> 524) OR tracking_schema IS NULL) THEN
+          UPDATE public.dbp6_0008_report_jobs
+          SET status = 'failed', error_message = format('Webhook %s: %s.', job.active_webhook,
+                coalesce(http_error, 'HTTP ' || http_status)), updated_at = now()
+          WHERE job_id = job.job_id;
+          CONTINUE;
         END IF;
+        IF http_status IS NULL OR http_status NOT IN (200, 202) THEN CONTINUE; END IF;
 
         IF job.active_webhook = 155 THEN
           UPDATE public.dbp6_0008_report_jobs
