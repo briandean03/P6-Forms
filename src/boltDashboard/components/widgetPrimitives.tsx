@@ -1,4 +1,5 @@
 import { formatReportValue } from '@/lib/reportPrecision';
+import { AiStarBadge, isAiGeneratedDashboardWidget } from "@/components/AiStarBadge";
 import { ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { AlertTriangle } from "lucide-react";
@@ -28,10 +29,11 @@ export function WidgetCard({
 }) {
   const unavailable = dataStatus === "unavailable";
   const partial = dataStatus === "partial";
+  const aiGenerated = isAiGeneratedDashboardWidget(widgetId);
 
   return (
     <section
-      className={`print-widget flex flex-col min-w-0 overflow-hidden ${className}`}
+      className={`print-widget relative flex flex-col min-w-0 overflow-hidden ${className}`}
       style={{
         background: theme.colors.surface_primary ?? "#FFFFFF",
         border: `1px solid ${theme.colors.subtle_border ?? "#D9D6E8"}`,
@@ -41,7 +43,8 @@ export function WidgetCard({
       }}
       aria-label={title}
     >
-      <header className={`${compact ? "mb-2" : "mb-4"} flex gap-1.5 ${eyebrow ? "flex-col" : "items-start justify-between"}`}>
+      {aiGenerated && <AiStarBadge size={14} className="absolute right-3 top-3" />}
+      <header className={`${compact ? "mb-2" : "mb-4"} flex gap-1.5 ${eyebrow ? "flex-col" : "items-start justify-between"}${aiGenerated ? " pr-5" : ""}`}>
         {eyebrow && (
           <span className="no-print text-[11px] font-medium leading-4" style={{ color: theme.colors.muted_text }}>
             {eyebrow}

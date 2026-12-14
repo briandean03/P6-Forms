@@ -1,4 +1,5 @@
 import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision'
+import { AiStarBadge } from '@/components/AiStarBadge'
 import { replaceSectionLink } from '@/lib/appNavigation'
 import { useState, useEffect, useMemo, useRef, createContext, useContext, useCallback } from 'react'
 import {
@@ -1110,6 +1111,7 @@ function SectionCard({ section, onSectionChange }: { section: WeeklyReportSectio
               : ''}
           </p>
         </div>
+        <AiStarBadge size={14} className="mt-1" />
       </div>
 
       <div className="space-y-4">
