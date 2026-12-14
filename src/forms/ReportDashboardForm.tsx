@@ -5356,6 +5356,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
   const week = reportingWeek(dataDate)
   const silhouette = useProjectSilhouette(project.textId)
   return <div className="a3-sheet">
+    <div className="a3m-top">
     <header className="a3m-header">
       <div className="a3m-header-main">
         <h1>{title}{weekNum !== '' && <span className="a3m-week">Week {weekNum}</span>}</h1>
@@ -5364,9 +5365,10 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
       <div className="a3m-header-meta">
         {dataDate && <span className="a3m-date-pill">Data Date: <strong>{fmtDay(dataDate)}</strong></span>}
         {week && <span className="a3m-period">Reporting week {weekNum} · {fmtDay(week.start)} – {fmtDay(week.end)}</span>}
-        {silhouette && <img className="a3m-silhouette" src={silhouette} alt={`${project.name ?? title} building silhouette`} />}
       </div>
     </header>
+    {silhouette && <img className="a3m-silhouette" src={silhouette} alt={`${project.name ?? title} building silhouette`} />}
+    </div>
     <div className="a3m-band a3m-band-summary">
       <A3OverallProgress progress={byId('WGT-002')} schedule={byId('WGT-003')} project={project} dataDate={dataDate} />
       <A3SummaryTiles byId={byId} contractValue={project.contractValue} />
