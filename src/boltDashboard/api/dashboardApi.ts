@@ -179,26 +179,32 @@ export function createDashboardSource(schema: string, project: string) {
         return true;
       });
     },
-    async load(structureId: string) {
+    async load(selected: Pick<ApprovedStructure, 'structure_id' | 'report_id'>, signal: AbortSignal) {
       const table = 'dbp6_0008_dashboard_structures';
-      const raw = await checked<ApprovedStructure | null>(table, db.from(table).select('*').eq('project_id', project).eq('structure_id', structureId).maybeSingle());
-      if (!raw) throw new Error('The selected dashboard structure is no longer available.');
+      const widgetTable = 'dbp6_0008_dashboard_widgets';
+      const designTable = 'dbp6_0008_dashboard_designs';
+      const structureAndDesign = checked<ApprovedStructure | null>(
+        table, db.from(table).select('*').eq('project_id', project)
+          .eq('structure_id', selected.structure_id).eq('report_id', selected.report_id).abortSignal(signal).maybeSingle(),
+      ).then(async raw => {
+        if (!raw) throw new Error('The selected dashboard structure is no longer available.');
+        const layout = decode<{ dashboard_context?: { design_id?: string } }>(raw.a3_layout, {});
+        const designId = raw.design_id || layout.dashboard_context?.design_id;
+        let designQuery = db.from(designTable).select('*');
+        designQuery = designId ? designQuery.eq('design_id', designId) : designQuery.eq('is_approved', true).eq('is_default', true);
+        const design = await checked<ApprovedDesign | null>(designTable, designQuery.abortSignal(signal).maybeSingle());
+        if (!design) throw new Error(designId ? `Linked dashboard design ${designId} was not found.` : 'No approved default dashboard design is available.');
+        return { raw, design };
+      });
+      const [{ raw, design }, rows] = await Promise.all([
+        structureAndDesign,
+        checked<WidgetRow[]>(widgetTable, db.from(widgetTable).select('*').eq('project_id', project)
+          .eq('report_id', selected.report_id).order('widget_order').abortSignal(signal)),
+      ]);
       const structure = { ...raw, structure_plan: decode<StructurePlan>(raw.structure_plan, { pages: [] }) };
       if (!Array.isArray(structure.structure_plan.pages)) structure.structure_plan.pages = [];
       structure.structure_plan.pages = structure.structure_plan.pages.map(page => ({ ...page, widgets: (page.widgets ?? []).filter(widget => isDashboardWidgetVisible(widget.widget_id)) })).filter(page => page.widgets.length > 0);
-      const layout = decode<{ dashboard_context?: { design_id?: string } }>((raw as unknown as Record<string, unknown>).a3_layout, {});
-      const designId = raw.design_id || layout.dashboard_context?.design_id;
-      const designTable = 'dbp6_0008_dashboard_designs';
-      let designQuery = db.from(designTable).select('*');
-      designQuery = designId ? designQuery.eq('design_id', designId) : designQuery.eq('is_approved', true).eq('is_default', true);
-      const [design, rows] = await Promise.all([
-        checked<ApprovedDesign | null>(designTable, designQuery.maybeSingle()),
-        checked<WidgetRow[]>('dbp6_0008_dashboard_widgets', db.from('dbp6_0008_dashboard_widgets').select('*').eq('project_id', project).eq('report_id', structure.report_id).order('widget_order')),
-      ]);
-      if (!design) throw new Error(designId ? `Linked dashboard design ${designId} was not found.` : 'No approved default dashboard design is available.');
-      // Widget records are unique by report_id + widget_id, and can still refer
-      // to an earlier structure after a layout is regenerated. Placement comes
-      // from the selected structure, never from the older widget page_id.
+      // Widget records can outlast a regenerated structure. Use the selected layout's placement.
       const placementPages = new Map(structure.structure_plan.pages.flatMap(page =>
         page.widgets.map(widget => [widget.widget_id, page.page_id] as const)));
       const widgets = (rows ?? []).filter(row => isDashboardWidgetVisible(row.widget_id)).map(row => ({
@@ -206,21 +212,6 @@ export function createDashboardSource(schema: string, project: string) {
         page_id: placementPages.get(row.widget_id) ?? row.page_id,
         widget_ast: decode<WidgetAst>(row.widget_ast, { type: row.widget_type, title: row.widget_title, content: {} }),
       }));
-      const idsToLookUp = [...new Set(widgets.flatMap(widget => activityRows(widget)
-        .flatMap(row => activityIds(widget.widget_id, row))))];
-      const activityDetails = new Map<string, ActivityDetails>();
-      let activityWarning = '';
-      try {
-        const activityTable = 'dbp6_0001_activitybasedata';
-        for (let offset = 0; offset < idsToLookUp.length; offset += 100) {
-          const records = await checked<ActivityDetails[]>(activityTable, db.from(activityTable)
-            .select('dgt_activityid,dgt_floorlevel,dgt_area_type')
-            .eq('dgt_projectid', project).in('dgt_activityid', idsToLookUp.slice(offset, offset + 100)));
-          for (const activity of records ?? []) activityDetails.set(activity.dgt_activityid, activity);
-        }
-      } catch {
-        activityWarning = 'Some activity levels and area types could not be loaded.';
-      }
       const spec = decode<Partial<DesignSpecification>>(design.design_specification, {});
       const normalizedDesign = { ...design, design_specification: {
         radii: {}, shadows: {}, spacing: {}, navigation: {}, typography: {}, chart_styles: {}, color_tokens: {}, semantic_colors: {}, table_styles: {}, print_specification: {}, responsive_breakpoints: {}, design_name: design.design_name, design_version: design.design_version, ...spec,
@@ -231,8 +222,33 @@ export function createDashboardSource(schema: string, project: string) {
       const expected = structure.structure_plan.pages.flatMap(page => (page.widgets ?? []).map(widget => widget.widget_id));
       const missing = expected.filter(id => !ids.includes(id));
       const duplicate = ids.filter((id, index) => ids.indexOf(id) !== index);
-      const warning = [activityWarning, orphaned.length ? `Widgets without a matching section: ${orphaned.join(', ')}` : '', !structure.structure_plan.pages.length ? 'No dashboard sections are defined.' : '', !widgets.length ? 'No widgets are available for this update.' : '', missing.length ? `Missing widgets: ${missing.join(', ')}` : '', duplicate.length ? `Duplicate widgets: ${[...new Set(duplicate)].join(', ')}` : ''].filter(Boolean).join(' ');
-      return { structure, design: normalizedDesign, widgets, activityDetails, warning };
+      const warning = [orphaned.length ? `Widgets without a matching section: ${orphaned.join(', ')}` : '', !structure.structure_plan.pages.length ? 'No dashboard sections are defined.' : '', !widgets.length ? 'No widgets are available for this update.' : '', missing.length ? `Missing widgets: ${missing.join(', ')}` : '', duplicate.length ? `Duplicate widgets: ${[...new Set(duplicate)].join(', ')}` : ''].filter(Boolean).join(' ');
+      return { structure, design: normalizedDesign, widgets, warning };
+    },
+    async loadActivityDetails(widgets: WidgetRow[], signal: AbortSignal) {
+      const ids = [...new Set(widgets.flatMap(widget => activityRows(widget)
+        .flatMap(row => activityIds(widget.widget_id, row))))];
+      const details = new Map<string, ActivityDetails>();
+      let warning = '';
+      const table = 'dbp6_0001_activitybasedata';
+      const batchSize = 100;
+      const concurrency = 4;
+      for (let offset = 0; offset < ids.length && !signal.aborted; offset += batchSize * concurrency) {
+        const group = ids.slice(offset, offset + batchSize * concurrency);
+        const batches = Array.from({ length: Math.ceil(group.length / batchSize) }, (_, index) =>
+          group.slice(index * batchSize, (index + 1) * batchSize));
+        const results = await Promise.allSettled(batches.map(batch =>
+          checked<ActivityDetails[]>(table, db.from(table).select('dgt_activityid,dgt_floorlevel,dgt_area_type')
+            .eq('dgt_projectid', project).in('dgt_activityid', batch).abortSignal(signal))));
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            for (const activity of result.value ?? []) details.set(activity.dgt_activityid, activity);
+          } else {
+            warning = 'Some activity levels and area types could not be loaded.';
+          }
+        }
+      }
+      return { details, warning };
     },
   };
 }

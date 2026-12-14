@@ -330,7 +330,7 @@ export function WidgetRenderer({
       ? rows.filter((r) => activeKpis.includes(kpiNameOf(r)))
       : rows;
 
-  const gridClass = widgetSpanClass(span);
+  const gridClass = `${widgetSpanClass(span)}${widget.widget_id === "WGT-029" ? " self-start" : ""}`;
 
   if (widget.widget_id === "WGT-021" && ["kpi_group", "kpi_grid", "status_summary"].includes(type)) {
     return (
@@ -1873,7 +1873,11 @@ export function WidgetRenderer({
       break;
 
     case "exception_table":
-      body = <ExceptionTable theme={theme} ast={ast} blankUnassignedStatus={widget.widget_id === "WGT-030"} />;
+      body = widget.widget_id === "WGT-028" ? (
+        <div className="print-collapse max-h-80 overflow-y-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
+          <ExceptionTable theme={theme} ast={ast} />
+        </div>
+      ) : <ExceptionTable theme={theme} ast={ast} blankUnassignedStatus={widget.widget_id === "WGT-030"} />;
       break;
 
     case "data_table":
