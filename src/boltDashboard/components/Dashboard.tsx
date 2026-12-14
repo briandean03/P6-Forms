@@ -122,26 +122,38 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
     return () => { cancelled = true; };
   }, [source, retry]);
 
+  const selectedStructure = structures?.find(option => option.structure_id === selectedId);
   useEffect(() => {
-    if (!selectedId) return;
-    let cancelled = false;
+    if (!selectedStructure) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     setWidgetsLoading(true);
+    setActivityDetails(new Map());
     setWidgets(null);
     setStructure(null);
     setWidgetsError(null);
     setDesignError(null);
-    source.load(selectedId).then(result => {
-      if (cancelled) return;
+    source.load(selectedStructure, signal).then(result => {
+      if (signal.aborted) return;
       setStructure(result.structure);
       setDesign(result.design);
       setWidgets(result.widgets);
-      setActivityDetails(result.activityDetails);
       setWidgetsError(result.warning ? { message: result.warning, status: 0 } : null);
       setActiveSection(0);
-    }).catch(error => { if (!cancelled) setDesignError({ message: error.message, status: 0 }); })
-      .finally(() => { if (!cancelled) setWidgetsLoading(false); });
-    return () => { cancelled = true; };
-  }, [source, selectedId, retry]);
+      // Activity metadata is optional for initial rendering and may need many requests.
+      void source.loadActivityDetails(result.widgets, signal).then(({ details, warning }) => {
+        if (signal.aborted) return;
+        if (details.size) setActivityDetails(details);
+        if (warning) setWidgetsError({
+          message: [result.warning, warning].filter(Boolean).join(' '),
+          status: 0,
+        });
+      });
+    }).catch(error => { if (!signal.aborted) setDesignError({ message: error.message, status: 0 }); })
+      .finally(() => { if (!signal.aborted) setWidgetsLoading(false); });
+    return () => controller.abort();
+  }, [source, selectedStructure, retry]);
+
 
   const theme = useMemo(() => buildTheme(design ?? FALLBACK_DESIGN), [design]);
 
