@@ -855,6 +855,9 @@ html.a3-printing .dashboard-design .dashboard-panel { box-shadow: none !importan
 
 .a3m-band { display: grid; gap: 12px; min-height: 0; }
 .a3m-band-summary { grid-template-columns: minmax(0, 149fr) minmax(0, 247fr); }
+.a3m-band-summary-art { grid-template-columns: minmax(0, 149fr) minmax(0, 247fr) 200px; }
+.a3m-silhouette { display: flex; align-items: flex-end; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+.a3m-silhouette img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: bottom center; opacity: .55; }
 .a3m-band-detail { grid-template-columns: minmax(0, 126fr) minmax(0, 64fr) minmax(0, 96fr) minmax(0, 100fr); }
 .a3m-band-analysis { grid-template-columns: minmax(0, 148fr) minmax(0, 112fr) minmax(0, 128fr); }
 

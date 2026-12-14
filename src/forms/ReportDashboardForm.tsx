@@ -4792,7 +4792,39 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
 const A3_SHEET_W = 1587
 const A3_SHEET_H = 1123
 
-export type A3ProjectInfo = { name?: string | null; startDate?: string | null; finishDate?: string | null; contractValue?: number | null }
+export type A3ProjectInfo = { textId?: string | null; name?: string | null; startDate?: string | null; finishDate?: string | null; contractValue?: number | null }
+
+// A project's building silhouette is a static asset named by its project ID
+// (public/project-silhouettes/<project id>.png). Projects without one show none.
+const projectSilhouetteUrl = (textId: string) => `${import.meta.env.BASE_URL}project-silhouettes/${encodeURIComponent(textId)}.png`
+const silhouetteChecks = new Map<string, Promise<boolean>>()
+const silhouetteFound = new Map<string, boolean>()
+function checkProjectSilhouette(textId?: string | null): Promise<boolean> {
+  if (!textId) return Promise.resolve(false)
+  const url = projectSilhouetteUrl(textId)
+  let check = silhouetteChecks.get(url)
+  if (!check) {
+    check = new Promise<boolean>(resolve => {
+      const image = new Image()
+      image.onload = () => resolve(image.naturalWidth > 0)
+      image.onerror = () => resolve(false)
+      image.src = url
+    }).then(ok => { silhouetteFound.set(url, ok); return ok })
+    silhouetteChecks.set(url, check)
+  }
+  return check
+}
+function useProjectSilhouette(textId?: string | null): string | null {
+  const url = textId ? projectSilhouetteUrl(textId) : null
+  const [found, setFound] = useState(() => (url ? silhouetteFound.get(url) ?? false : false))
+  useEffect(() => {
+    if (!url) { setFound(false); return }
+    let active = true
+    void checkProjectSilhouette(textId).then(ok => { if (active) setFound(ok) })
+    return () => { active = false }
+  }, [url, textId])
+  return found ? url : null
+}
 
 const fmtDay = (value: string | Date | null | undefined) => {
   if (!value) return ''
@@ -5322,6 +5354,7 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
   const byId = (id: string) => widgetById[id]
   const kpiOrder = contentRows(widgetContent(byId('WGT-039')), 'data').map(kpiNameOf)
   const week = reportingWeek(dataDate)
+  const silhouette = useProjectSilhouette(project.textId)
   return <div className="a3-sheet">
     <header className="a3m-header">
       <div className="a3m-header-main">
@@ -5333,9 +5366,12 @@ function A3MockupSheet({ widgetById, dataDate, weekNum, title, reportType, proje
         {week && <span className="a3m-period">Reporting week {weekNum} · {fmtDay(week.start)} – {fmtDay(week.end)}</span>}
       </div>
     </header>
-    <div className="a3m-band a3m-band-summary">
+    <div className={`a3m-band a3m-band-summary${silhouette ? ' a3m-band-summary-art' : ''}`}>
       <A3OverallProgress progress={byId('WGT-002')} schedule={byId('WGT-003')} project={project} dataDate={dataDate} />
       <A3SummaryTiles byId={byId} contractValue={project.contractValue} />
+      {silhouette && <div className="a3m-silhouette" data-report-region="silhouette">
+        <img src={silhouette} alt={`${project.name ?? title} building silhouette`} />
+      </div>}
     </div>
     <div className="a3m-band a3m-band-detail">
       <A3TradeProgress widget={byId('WGT-014')} dataDate={dataDate} />
@@ -5697,6 +5733,7 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
           loadA3PhotoDescriptions(schemaName, widgets, controller.signal),
           loadA3TradeNames(widgets, controller.signal),
           readA3ContractValue(schemaName, structure.project_id ?? '', controller.signal),
+          checkProjectSilhouette(project.textId ?? structure.project_id),
         ])
         if (controller.signal.aborted) return
         flushSync(() => setReferences({ descriptions, tradeNames, contractValue }))
@@ -5708,14 +5745,14 @@ export function OnlineA3Print({ structure, widgets, design, project, schemaName,
     }
     void run()
     return () => controller.abort()
-  }, [schemaName, structure.project_id, widgets, onDone])
+  }, [schemaName, structure.project_id, project.textId, widgets, onDone])
 
   return <DesignContext.Provider value={tok}>
     <DataDateContext.Provider value={structure.data_date ?? ''}>
       <A3SelectionsContext.Provider value={{ kpis, trades, tradeNames }}>
         <A3PhotoDescriptions.Provider value={descriptions}>
           <div className="dashboard-design a3-print-root" style={dashboardDesignStyle(tok.spec, tok)}>
-            <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={{ ...project, contractValue }} print />
+            <A3DashboardPage structure={{ ...structure, a3_layout: layout }} widgets={widgets} project={{ ...project, textId: project.textId ?? structure.project_id, contractValue }} print />
           </div>
         </A3PhotoDescriptions.Provider>
       </A3SelectionsContext.Provider>
@@ -5741,8 +5778,8 @@ export function ReportDashboardForm({
   projectFinishDate?: string | null
 }) {
   void projectId
-  const project = useMemo<A3ProjectInfo>(() => ({ name: projectName, startDate: projectStartDate, finishDate: projectFinishDate }),
-    [projectName, projectStartDate, projectFinishDate])
+  const project = useMemo<A3ProjectInfo>(() => ({ textId: projectTextId, name: projectName, startDate: projectStartDate, finishDate: projectFinishDate }),
+    [projectTextId, projectName, projectStartDate, projectFinishDate])
 
   const [structures, setStructures] = useState<DashboardStructure[]>([])
   const [loadingStructures, setLoadingStructures] = useState(true)
