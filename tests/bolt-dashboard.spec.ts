@@ -6,7 +6,7 @@ const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-0000000000
 const url = `/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`
 const structures = [56, 55].map(week => ({
   is_approved: true, created_at: '2026-11-27T04:00:00Z', id: week, structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week, data_date: week === 56 ? '2026-10-12' : '2026-10-05', dashboard_title: `Construction intelligence week ${week}`, structure_version: '1', design_id: `d${week}`,
-  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047', 'WGT-049', 'WGT-048'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
+  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-028', 'WGT-029', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047', 'WGT-049', 'WGT-048'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
 }))
 
 for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt dashboard: ${mode}`, async ({ page }, testInfo) => {
@@ -14,6 +14,8 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
   let removals = 0
   let denyRemoval = true
   let deny = mode === 'denied'
+  let releaseActivityDetails: () => void = () => {}
+  const waitForInitialRender = new Promise<void>(resolve => { releaseActivityDetails = resolve })
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   const reads: { table: string; report?: string | null }[] = []
@@ -50,6 +52,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     if (table === 'dbp6_0000_projectdata') data = request.headers().accept?.includes('object') ? project : [project]
     if (table === 'p6_project_mapping') data = { schema_name: 'other_project' }
     if (table === 'dbp6_0001_activitybasedata') {
+      if (mode === 'ready') await waitForInitialRender
       expect(request.method()).toBe('GET')
       expect(request.headers()['accept-profile']).toBe('other_project')
       expect(uri.searchParams.get('dgt_projectid')).toBe('eq.P2')
@@ -117,6 +120,14 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
             { key: 'submitted', label: 'Submitted', value: 8, phase_code: 'EN', phase_name: 'Engineering' },
             { key: 'submitted', label: 'Submitted', value: 4, phase_code: 'CN', phase_name: 'Construction' },
           ],
+        } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-028', widget_type: 'exception_table', widget_title: 'QA/QC Overdue Exceptions', content: {
+          rows: Array.from({ length: 24 }, (_, index) => ({ activity_id: `QA-${index}`, activity_name: `Quality issue ${index}`, description: 'Requires follow-up' })),
+        } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-029', widget_type: 'bar_chart', widget_title: 'QA/QC Discipline Breakdown', content: {
+          data: [{ discipline_code: 'CIV', open_items_count: 5 }],
+          series: [{ key: 'open_items_count', label: 'Open Items' }],
+          category_field: 'discipline_code',
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-030', widget_type: 'exception_table', widget_title: 'QA/QC Open Exceptions', content: {
           columns: [{ key: 'doc_ref', label: 'Document Reference' }, { key: 'status', label: 'Status' }],
@@ -196,6 +207,13 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     }
     await expect(page.getByRole('heading', { name: 'Construction Intelligence Dashboard' })).toBeVisible()
     await expect(page.getByText('Overall actual progress', { exact: true })).toBeVisible()
+    releaseActivityDetails()
+    const qualityChart = page.getByRole('region', { name: 'QA/QC Discipline Breakdown' })
+    await expect(qualityChart).toHaveClass(/self-start/)
+    await expect(qualityChart.locator('svg')).toBeVisible()
+    const qualityExceptions = page.getByRole('region', { name: 'QA/QC exception list' })
+    await expect(qualityExceptions).toHaveCSS('overflow-y', 'auto')
+    expect(await qualityExceptions.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
     await expect(page.getByLabel('Select reporting week').locator('option')).toHaveCount(2)
     await expect(page.getByLabel('Select reporting week')).toHaveValue('s56')
     await expect(page.getByText('Widgets without a matching section:', { exact: false })).toHaveCount(0)
