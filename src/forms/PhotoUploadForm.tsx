@@ -6,11 +6,13 @@ import { useNotification } from '@/hooks/useNotification'
 import { Notification } from '@/components/Notification'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
+import type { ProjectData } from '@/types/database'
 
 const ACCOUNT = import.meta.env.VITE_AZURE_STORAGE_ACCOUNT as string
 const SAS_TOKEN = import.meta.env.VITE_AZURE_SAS_TOKEN as string
 const CONTAINER = import.meta.env.VITE_AZURE_CONTAINER as string
 const BLOB_BASE = `https://${ACCOUNT}.blob.core.windows.net/${CONTAINER}`
+const REPORTING_WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 function getContainerClient() {
   return new ContainerClient(`${BLOB_BASE}?${SAS_TOKEN}`)
@@ -132,8 +134,36 @@ export function PhotoUploadForm({ projectId, schemaName }: { projectId: string; 
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (fileQueue.length === 0 || !photoDate) return
+    if (uploading || fileQueue.length === 0 || !photoDate) return
     setUploading(true)
+
+    let weekNum: number
+    try {
+      const { data: project, error } = await db.from('dbp6_0000_projectdata')
+        .select('dgt_datadate, dgt_current_weeknum')
+        .eq('dgt_dbp6bd00projectdataid', projectId)
+        .maybeSingle()
+        .returns<Pick<ProjectData, 'dgt_datadate' | 'dgt_current_weeknum'>>()
+
+      if (error) throw new Error('Could not load the reporting week from Project Data. Please try again.')
+      const currentWeek = project?.dgt_current_weeknum
+      const cutoff = Date.parse(project?.dgt_datadate?.slice(0, 10) ?? '')
+      if (currentWeek == null || !Number.isInteger(currentWeek) || currentWeek < 1 || !Number.isFinite(cutoff)) {
+        throw new Error('Set the current week and data date in Project Data before uploading photos.')
+      }
+
+      // The reporting week includes the cutoff date and the six days before it.
+      const weekOffset = Math.ceil((Date.parse(photoDate) - cutoff) / REPORTING_WEEK_MS)
+      weekNum = currentWeek + weekOffset
+      if (!Number.isInteger(weekNum) || weekNum < 1 || weekNum > 32767) {
+        throw new Error('The photo date is outside the supported reporting weeks for this project.')
+      }
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Could not determine the reporting week.')
+      setUploading(false)
+      return
+    }
+
     setUploadProgress({ current: 0, total: fileQueue.length })
 
     let successCount = 0
@@ -154,12 +184,13 @@ export function PhotoUploadForm({ projectId, schemaName }: { projectId: string; 
         })
 
         // 2. Save metadata to Supabase
-        const insertPayload: Record<string, string | null> = {
+        const insertPayload = {
           filename: file.name,
           photodate: photoDate,
           imageurl: `${BLOB_BASE}/${blobName}`,
           serialnumber: String(serial),
           dgt_projectid: projectId,
+          week_num: weekNum,
           description: description.trim() || null,
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -364,6 +395,7 @@ export function PhotoUploadForm({ projectId, schemaName }: { projectId: string; 
                 type="date"
                 value={photoDate}
                 onChange={e => setPhotoDate(e.target.value)}
+                disabled={uploading}
                 required
                 className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />

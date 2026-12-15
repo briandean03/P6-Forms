@@ -1,21 +1,37 @@
 import { test, expect } from '@playwright/test'
 
-test('photo descriptions save per upload, persist, edit and clear without changing other metadata', async ({ page }) => {
-  const project = { dgt_dbp6bd00projectdataid: 'photo-project', dgt_projectid: 'P2', dgt_projectname: 'Photo Test' }
+test('photo uploads save the selected date’s reporting week and preserve editable descriptions', async ({ page }) => {
+  const project = {
+    dgt_dbp6bd00projectdataid: 'photo-project',
+    dgt_projectid: 'P2',
+    dgt_projectname: 'Photo Test',
+    dgt_datadate: '2026-11-22T23:00:00+00:00',
+    dgt_current_weeknum: 62,
+  }
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6k9sAAAAASUVORK5CYII=', 'base64')
   const rows: any[] = []
   const writes: any[] = []
+  let blobUploads = 0
+  let missingReportingWeek = true
   let rejectUpdate = false
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('https://photos.blob.core.windows.net/**', async route => {
-    if (route.request().method() === 'PUT') await route.fulfill({ status: 201, headers: { etag: '"test"', 'last-modified': 'Fri, 27 Nov 2026 00:00:00 GMT', 'x-ms-request-id': 'test' } })
+    if (route.request().method() === 'PUT') {
+      blobUploads++
+      await route.fulfill({ status: 201, headers: { etag: '"test"', 'last-modified': 'Fri, 27 Nov 2026 00:00:00 GMT', 'x-ms-request-id': 'test' } })
+    }
     else await route.fulfill({ contentType: 'image/png', body: png })
   })
   await page.route('https://sample.supabase.co/**', async route => {
     const req = route.request(), url = new URL(req.url()), table = url.pathname.split('/').pop()
     let data: any = []
     if (table === 'dbp6_0000_projectdata') data = req.headers().accept?.includes('object') ? project : [project]
+    if (table === 'dbp6_0000_projectdata' && url.searchParams.get('select') === 'dgt_datadate,dgt_current_weeknum') {
+      expect(req.headers()['accept-profile']).toBe('test_schema')
+      expect(url.searchParams.get('dgt_dbp6bd00projectdataid')).toBe('eq.photo-project')
+      if (missingReportingWeek) data = { ...project, dgt_current_weeknum: null }
+    }
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
     if (table === 'p6forms_photoupload') {
       if (req.method() === 'GET') {
@@ -51,12 +67,18 @@ test('photo descriptions save per upload, persist, edit and clear without changi
   ])
   await page.getByLabel('Description for slab.png (optional)').fill('  Level 12 slab completed  ')
   await page.getByLabel('Description for facade.png (optional)').fill('  East elevation cladding  ')
-  await page.getByLabel('Photo Date', { exact: true }).fill('2026-11-27')
+  await page.getByLabel('Photo Date', { exact: true }).fill('2026-11-02')
+  await page.getByRole('button', { name: 'Upload 2 photos', exact: true }).click()
+  await expect(page.getByText('Set the current week and data date in Project Data before uploading photos.')).toBeVisible()
+  expect(blobUploads).toBe(0)
+  expect(writes).toHaveLength(0)
+  missingReportingWeek = false
   await page.getByRole('button', { name: 'Upload 2 photos', exact: true }).click()
   await expect(page.getByText('2 photos uploaded successfully', { exact: true })).toBeVisible()
   expect(writes.map(row => row.description)).toEqual(['Level 12 slab completed', 'East elevation cladding'])
   expect(writes.map(row => row.filename)).toEqual(['slab.png', 'facade.png'])
-  expect(writes.map(row => row.photodate)).toEqual(['2026-11-27', '2026-11-27'])
+  expect(writes.map(row => row.photodate)).toEqual(['2026-11-02', '2026-11-02'])
+  expect(writes.map(row => row.week_num)).toEqual([60, 60])
   expect(writes.map(row => row.serialnumber)).toEqual(['1', '2'])
   expect(writes.every(row => row.dgt_projectid === 'photo-project')).toBe(true)
   await page.reload()
@@ -84,5 +106,11 @@ test('photo descriptions save per upload, persist, edit and clear without changi
   await expect(page.getByText('West elevation updated', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Add description', exact: true })).toBeVisible()
   expect(rows[0].description).toBeNull()
+
+  await page.getByLabel('Choose photos').setInputFiles({ name: 'cutoff.png', mimeType: 'image/png', buffer: png })
+  await page.getByLabel('Photo Date', { exact: true }).fill('2026-11-22')
+  await page.getByRole('button', { name: 'Upload', exact: true }).click()
+  await expect(page.getByText('1 photo uploaded successfully', { exact: true })).toBeVisible()
+  expect(writes[2].week_num).toBe(62)
   expect(errors).toEqual([])
 })
