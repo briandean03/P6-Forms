@@ -463,7 +463,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
       if (project?.dgt_current_weeknum == null) throw new Error('The selected project has no current reporting week.')
       const readReport = async (): Promise<SyncReport | null> => {
         const { data: report, error } = await client.from('dbp6_0008_weekly_reports_calculations')
-          .select('report_id, updated_at').eq('project_id', projectTextId)
+          .select('report_id').eq('project_id', projectTextId)
           .eq('week_num', project.dgt_current_weeknum).eq('report_type', 'Weekly Progress Report')
           .order('updated_at', { ascending: false }).limit(1).abortSignal(controller.signal).maybeSingle()
         if (error) throw new Error('Cannot read calculation report metadata: ' + error.message)
@@ -984,7 +984,6 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
             <ol className="text-xs space-y-2" aria-live="polite">
               {REPORT_WEBHOOKS.map(step => {
                 const status = reportSyncSteps[step.id]
-                const waitLabel = step.id === '149' ? 'Accepted; waiting for calculation report' : 'Waiting for workflow'
                 const jobStep = String(reportJobStatus?.active_webhook ?? 151)
                 return (
                   <li key={step.id}>
@@ -993,7 +992,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
                         <span className="shrink-0 rounded bg-indigo-100 px-2 py-1 font-mono font-semibold text-indigo-900">Webhook {step.id}</span>
                         <span className="text-sm font-medium text-gray-800">{step.label}</span>
                       </div>
-                      <span className="text-gray-600">{status === 'waiting' ? waitLabel : status ?? 'Not started'}</span>
+                      <span className="text-gray-600">{status === 'waiting' ? 'Waiting for workflow' : status ?? 'Not started'}</span>
                     </div>
                     {step.id === jobStep && reportJobStatus?.progress && (
                       <span className="block text-gray-500 pl-2">{reportJobStatus.progress}</span>
