@@ -11,23 +11,9 @@ export const REPORT_WEBHOOKS = [
   { id: '155',  label: 'WR sections generator',     url: 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c' },
 ] as const
 
-export type SyncReport = { report_id: string }
+export type SyncReport = { report_id: string; updated_at: string | null }
 
-type StepStatus = 'loading' | 'accepted' | 'error'
-
-function calculationReportId(body: unknown): string | null {
-  const item: unknown = Array.isArray(body) && body.length === 1 ? body[0] : body
-  if (item === null || typeof item !== 'object') return null
-
-  // n8n can return the record directly or wrap it in a workflow item.
-  const result = 'report_id' in item ? item : 'json' in item ? item.json : null
-  if (result === null || typeof result !== 'object' || !('report_id' in result)) return null
-
-  const id = result.report_id
-  return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    ? id
-    : null
-}
+type StepStatus = 'loading' | 'accepted' | 'waiting' | 'error'
 
 // Safely decodes a JSON column that may arrive as a plain object, a JSON string,
 // or a double-encoded JSON string from Supabase.
@@ -54,6 +40,7 @@ export async function runReportSync(options: {
   // Testability overrides
   fetchRequest?: typeof fetch
   edgeFunctionUrl?: string
+  waitMs?: number  // poll interval for webhook 149; defaults to 3000
 }): Promise<{ reportId: string; jobId: string }> {
   const { schema, projectId, signal, readReport, onStep } = options
   if (!schema || schema === 'public' || !projectId)
@@ -66,20 +53,25 @@ export async function runReportSync(options: {
     `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/invoke-webhook-151`
 
   let step: typeof REPORT_WEBHOOKS[number] = REPORT_WEBHOOKS[0]
+  let reportId: string | undefined
   let jobId: string | undefined
 
   try {
-    signal.throwIfAborted()
     onStep(step.id, 'loading')
-    const existingReport = await readReport()
-    let reportId = existingReport?.report_id ?? crypto.randomUUID()
+    // Snapshot first: never pass an old report to later steps just because 149
+    // accepted the request. updated_at is maintained by the calculations table.
+    const before = await readReport()
 
     for (step of REPORT_WEBHOOKS) {
       signal.throwIfAborted()
-      if (step.id !== '149') onStep(step.id, 'loading')
+      onStep(step.id, 'loading')
 
       // n8n reads these fields from $json.body.flow_parameters.
-      const parameters = { schema, project_id: projectId, pipeline_run_id: pipelineRunId, report_id: reportId }
+      const parameters: Record<string, string> = { schema, project_id: projectId, pipeline_run_id: pipelineRunId }
+      if (step.id !== '149') {
+        if (!reportId) throw new Error('No calculation report ID is available.')
+        parameters.report_id = reportId
+      }
 
       // Webhook 151 is routed to the Supabase Edge Function proxy to avoid
       // the Cloudflare 524 timeout that occurs when calling n8n directly.
@@ -93,33 +85,31 @@ export async function runReportSync(options: {
         if (anonKey) headers['Authorization'] = `Bearer ${anonKey}`
       }
 
-      let response: Response
-      try {
-        response = await request(targetUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ flow_parameters: parameters, ...(step.id === '151' ? { sequence_version: 2 } : {}) }),
-          signal,
-        })
-      } catch (error) {
-        // A cancelled run stays a cancellation; any other transport failure names its webhook.
-        if (signal.aborted) throw error
-        const reason = error instanceof Error ? error.message : String(error)
-        throw new Error(`Webhook ${step.id} (${step.label}) could not be reached: ${reason}`)
-      }
+      const response = await request(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ flow_parameters: parameters, ...(step.id === '151' ? { sequence_version: 2 } : {}) }),
+        signal,
+      })
       if (response.status !== 200 && response.status !== 202) {
         const body = (await response.text()).slice(0, 4000)
         console.error(`[report sync] Webhook ${step.id} rejected`, { status: response.status, response: body })
         throw new Error(`Webhook ${step.id} (${step.label}) returned HTTP ${response.status}; expected 200 or 202.`)
       }
 
+      // ── Webhook 149: poll until a new/updated calculation report appears ──────────
       if (step.id === '149') {
-        const body: unknown = await response.json().catch(() => null)
-        signal.throwIfAborted()
-        const returnedReportId = calculationReportId(body)
-        if (!returnedReportId)
-          throw new Error('Webhook 149 (Calculations) did not return a valid report_id.')
-        reportId = returnedReportId
+        onStep(step.id, 'waiting')
+        for (let attempt = 0; attempt < 40; attempt++) {
+          signal.throwIfAborted()
+          const report = await readReport()
+          if (report && (!before || report.report_id !== before.report_id || report.updated_at !== before.updated_at)) {
+            reportId = report.report_id
+            break
+          }
+          await new Promise<void>(resolve => setTimeout(resolve, options.waitMs ?? 3000))
+        }
+        if (!reportId) throw new Error('Calculations were accepted, but no new or updated report became visible for this project and week within two minutes. Check workflow 149 and SELECT access/RLS on weekly_reports_calculations. Later webhooks were not called.')
       }
 
       // ── Webhook 151: hand off to server-side orchestration ────────────────────────
@@ -152,7 +142,7 @@ export async function runReportSync(options: {
 
       onStep(step.id, 'accepted')
     }
-    return { reportId, jobId: jobId! }
+    return { reportId: reportId!, jobId: jobId! }
   } catch (error) {
     if (!signal.aborted) {
       onStep(step.id, 'error')

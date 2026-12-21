@@ -85,18 +85,15 @@ test('current week appears only after report readiness is confirmed', async ({ p
 
 test('sync sequence disables duplicates and stops visibly at a rejected webhook', async ({ page }) => {
   const requests: { url: string; body: Record<string, unknown> }[] = []
-  // The selected week already has a report; webhook 149 answers with the ID it used.
-  const storedReportId = '38db5440-dfdb-4369-8654-3e6dd31359d0'
-  const calculatedReportId = '618e9f2c-3837-4845-a847-3c57d9c05f54'
+  let updated = false
   await page.route('https://sample.supabase.co/rest/v1/dbp6_0008_weekly_reports_calculations**', route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ report_id: storedReportId }),
+    status: 200, contentType: 'application/json', body: JSON.stringify({ report_id: 'r54', updated_at: updated ? '2026-01-02' : '2026-01-01' }),
   }))
   await page.route('https://pmc2p2c.app.n8n.cloud/**', async route => {
     requests.push({ url: route.request().url(), body: route.request().postDataJSON() })
+    if (requests.length === 1) updated = true
     await new Promise(resolve => setTimeout(resolve, 150))
-    await route.fulfill(requests.length === 1
-      ? { status: 200, contentType: 'application/json', body: JSON.stringify({ report_id: calculatedReportId }) }
-      : { status: requests.length === 3 ? 500 : 202, body: 'test response' })
+    await route.fulfill({ status: requests.length === 3 ? 500 : 202, body: 'test response' })
   })
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
   await page.getByRole('button', { name: 'Sync', exact: true }).click()
@@ -114,29 +111,11 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   await expect(page.getByText('Webhook 149C (QA/QC) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
   await expect(run).toBeEnabled()
   expect(requests).toHaveLength(3)
-  expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String), report_id: storedReportId })
+  expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String) })
   expect(requests[2].body).toEqual({ flow_parameters: {
     ...requests[0].body.flow_parameters as Record<string, unknown>,
     schema: 'test_schema',
     project_id: 'P2',
-    report_id: calculatedReportId,
+    report_id: 'r54',
   } })
-})
-
-test('sync sequence stops at webhook 149 when it returns no valid report ID', async ({ page }) => {
-  const requests: string[] = []
-  await page.route('https://sample.supabase.co/rest/v1/dbp6_0008_weekly_reports_calculations**', route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ report_id: '38db5440-dfdb-4369-8654-3e6dd31359d0' }),
-  }))
-  await page.route('https://pmc2p2c.app.n8n.cloud/**', async route => {
-    requests.push(route.request().url())
-    await route.fulfill({ status: 202, body: 'accepted' })
-  })
-  await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
-  await page.getByRole('button', { name: 'Sync', exact: true }).click()
-  const run = page.getByRole('button', { name: 'Run report sequence', exact: true })
-  await run.click()
-  await expect(page.getByText('Webhook 149 (Calculations) did not return a valid report_id.', { exact: true })).toBeVisible()
-  await expect(run).toBeEnabled()
-  expect(requests).toHaveLength(1)
 })
