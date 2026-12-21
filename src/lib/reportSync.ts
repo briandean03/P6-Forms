@@ -93,12 +93,20 @@ export async function runReportSync(options: {
         if (anonKey) headers['Authorization'] = `Bearer ${anonKey}`
       }
 
-      const response = await request(targetUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ flow_parameters: parameters, ...(step.id === '151' ? { sequence_version: 2 } : {}) }),
-        signal,
-      })
+      let response: Response
+      try {
+        response = await request(targetUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ flow_parameters: parameters, ...(step.id === '151' ? { sequence_version: 2 } : {}) }),
+          signal,
+        })
+      } catch (error) {
+        // A cancelled run stays a cancellation; any other transport failure names its webhook.
+        if (signal.aborted) throw error
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new Error(`Webhook ${step.id} (${step.label}) could not be reached: ${reason}`)
+      }
       if (response.status !== 200 && response.status !== 202) {
         const body = (await response.text()).slice(0, 4000)
         console.error(`[report sync] Webhook ${step.id} rejected`, { status: response.status, response: body })

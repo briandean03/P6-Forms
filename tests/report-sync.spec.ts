@@ -89,7 +89,18 @@ for (const status of [204, 400, 500]) test(`stops at a non-202 response (${statu
     f.calls.push({ url: new URL(String(url)), init })
     return new Response(null, { status })
   }) as typeof fetch
-  await expect(runReportSync(f.options)).rejects.toThrow('expected 200 or 202')
+  await expect(runReportSync(f.options)).rejects.toThrow(`Webhook 149 (Calculations) returned HTTP ${status}; expected 200 or 202`)
+  expect(f.calls).toHaveLength(1)
+  expect(f.statuses.at(-1)).toBe('149:error')
+})
+
+test('stops and names webhook 149 when it cannot be reached', async () => {
+  const f = fixture()
+  f.options.fetchRequest = (async (url, init) => {
+    f.calls.push({ url: new URL(String(url)), init })
+    throw new TypeError('Failed to fetch')
+  }) as typeof fetch
+  await expect(runReportSync(f.options)).rejects.toThrow('Webhook 149 (Calculations) could not be reached: Failed to fetch')
   expect(f.calls).toHaveLength(1)
   expect(f.statuses.at(-1)).toBe('149:error')
 })
@@ -131,6 +142,24 @@ test('uses the ID returned by 149 for every downstream workflow and the edge han
   expect(JSON.parse(String(f.calls[0].init?.body)).flow_parameters.report_id).toBe(existingReportId)
   expect(f.calls.slice(1).map(call => JSON.parse(String(call.init?.body)).flow_parameters.report_id))
     .toEqual(Array(7).fill(returnedReportId))
+  const bodies = f.calls.map(call => JSON.parse(String(call.init?.body)))
+  expect(new Set(bodies.map(body => body.flow_parameters.pipeline_run_id)).size).toBe(1)
+  expect(f.calls[7].url.toString()).toBe(EDGE_FN_URL)
+  expect(bodies[7]).toEqual({ flow_parameters: {
+    schema: 'other_project', project_id: 'P2', pipeline_run_id: bodies[0].flow_parameters.pipeline_run_id, report_id: returnedReportId,
+  }, sequence_version: 2 })
+})
+
+test('reads the ID from a direct n8n item object', async () => {
+  const f = fixture()
+  const request = f.options.fetchRequest
+  f.options.fetchRequest = (async (url, init) => {
+    if (String(url) !== calculationsUrl) return request(url, init)
+    f.calls.push({ url: new URL(String(url)), init })
+    return new Response(JSON.stringify({ json: { report_id: returnedReportId } }))
+  }) as typeof fetch
+  await expect(runReportSync(f.options)).resolves.toEqual({ reportId: returnedReportId, jobId: 'job-1' })
+  expect(JSON.parse(String(f.calls[7].init?.body)).flow_parameters.report_id).toBe(returnedReportId)
 })
 
 test('sends a fresh report UUID when the selected week has no report yet', async () => {
@@ -152,18 +181,42 @@ test('sends a fresh report UUID when the selected week has no report yet', async
     .toEqual(Array(8).fill(reportId))
 })
 
-for (const body of ['accepted', '{}', '{"report_id":"invalid"}', '[]']) {
-  test(`stops at 149 without a usable report ID (${body})`, async () => {
+for (const body of [
+  'accepted', '', 'null', '{}', '{"report_id":"invalid"}', '{"report_id":null}', '{"report_id":42}', '[]',
+  `[{"report_id":"${existingReportId}"},{"report_id":"${returnedReportId}"}]`, '{"json":{}}', '{"data":{"report_id":"' + returnedReportId + '"}}',
+]) {
+  test(`stops at 149 without a usable report ID (${body || 'empty body'})`, async () => {
     const f = fixture()
+    let reads = 0
+    f.options.readReport = async () => { reads++; return { report_id: existingReportId } }
     f.options.fetchRequest = (async (url, init) => {
       f.calls.push({ url: new URL(String(url)), init })
       return new Response(body, { status: 202 })
     }) as typeof fetch
-    await expect(runReportSync(f.options)).rejects.toThrow('did not return a valid report_id')
+    await expect(runReportSync(f.options)).rejects.toThrow('Webhook 149 (Calculations) did not return a valid report_id')
+    // No fallback to the requested ID and no polling for the latest report.
+    expect(reads).toBe(1)
     expect(f.calls).toHaveLength(1)
     expect(f.statuses.at(-1)).toBe('149:error')
+    expect(f.statuses).not.toContain('149:accepted')
   })
 }
+
+test('a cancellation while reading the 149 response calls nothing later', async () => {
+  const f = fixture()
+  f.options.fetchRequest = (async (url, init) => {
+    f.calls.push({ url: new URL(String(url)), init })
+    return new Response(new ReadableStream({ start(stream) {
+      f.controller.abort()
+      stream.enqueue(new TextEncoder().encode(JSON.stringify({ report_id: returnedReportId })))
+      stream.close()
+    } }), { status: 202 })
+  }) as typeof fetch
+  await expect(runReportSync(f.options)).rejects.toThrow()
+  expect(f.calls).toHaveLength(1)
+  expect(f.statuses).not.toContain('149:error')
+  expect(f.statuses).not.toContain('149:accepted')
+})
 
 test('stops at the failing later webhook and surfaces its identity', async () => {
   const f = fixture()
