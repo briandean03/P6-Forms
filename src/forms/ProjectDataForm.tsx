@@ -1,4 +1,4 @@
-import { REPORT_WEBHOOKS, runReportSync, type SyncReport } from '../lib/reportSync'
+import { REPORT_WEBHOOKS, runReportSync, type CalculationFlowStatus } from '../lib/reportSync'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { supabase as supabaseClient, schemaClient } from '../lib/supabase'
@@ -461,18 +461,33 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         .select('dgt_current_weeknum').eq('dgt_dbp6bd00projectdataid', projectId).abortSignal(controller.signal).maybeSingle()
       if (projectError) throw new Error('Cannot read the current project week: ' + projectError.message)
       if (project?.dgt_current_weeknum == null) throw new Error('The selected project has no current reporting week.')
-      const readReport = async (): Promise<SyncReport | null> => {
-        const { data: report, error } = await client.from('dbp6_0008_weekly_reports_calculations')
-          .select('report_id, updated_at').eq('project_id', projectTextId)
-          .eq('week_num', project.dgt_current_weeknum).eq('report_type', 'Weekly Progress Report')
-          .order('updated_at', { ascending: false }).limit(1).abortSignal(controller.signal).maybeSingle()
-        if (error) throw new Error('Cannot read calculation report metadata: ' + error.message)
-        return report
-      }
+      const weekNum: number = project.dgt_current_weeknum
 
       await runReportSync({
         schema: schemaName, projectId: projectTextId, signal: controller.signal,
-        readReport,
+        readCalculationFlowStatus: async (pipelineRunId): Promise<CalculationFlowStatus | null> => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { data: flows, error } = await (supabase as any).rpc('report_calculation_flow_status', {
+            p_schema_name: schemaName,
+            p_project_id: projectTextId,
+            p_pipeline_run_id: pipelineRunId,
+            p_week_num: weekNum,
+          }).abortSignal(controller.signal)
+          if (error) throw new Error('Cannot read webhook 149 completion status: ' + error.message)
+          if (flows?.length > 1) throw new Error('Multiple webhook 149 status records match this report run.')
+          return flows?.[0] ?? null
+        },
+        readReportId: async (dataDate) => {
+          const { data: reports, error } = await client.from('dbp6_0008_weekly_reports_calculations')
+            .select('report_id').eq('project_id', projectTextId).eq('week_num', weekNum)
+            .eq('data_date', dataDate).eq('report_type', 'Weekly Progress Report')
+            .limit(2).abortSignal(controller.signal)
+          if (error) throw new Error('Cannot read calculation report metadata: ' + error.message)
+          if (reports?.length > 1) throw new Error(`Webhook 149 completed, but multiple Weekly Progress Reports match week ${weekNum} and data date ${dataDate}.`)
+          const reportId = reports?.[0]?.report_id
+          if (!reportId) throw new Error(`Webhook 149 completed, but no Weekly Progress Report with a report ID was found for week ${weekNum} and data date ${dataDate}.`)
+          return reportId
+        },
         onStep: (id, status) => { if (!controller.signal.aborted) setReportSyncSteps(prev => ({ ...prev, [id]: status })) },
         onJobCreated: (jobId) => { setReportJobId(jobId) },
       })
@@ -984,7 +999,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
             <ol className="text-xs space-y-2" aria-live="polite">
               {REPORT_WEBHOOKS.map(step => {
                 const status = reportSyncSteps[step.id]
-                const waitLabel = step.id === '149' ? 'Accepted; waiting for calculation report' : 'Waiting for workflow'
+                const waitLabel = step.id === '149' ? 'Waiting for calculations to complete' : 'Waiting for workflow'
                 const jobStep = String(reportJobStatus?.active_webhook ?? 151)
                 return (
                   <li key={step.id}>

@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { REPORT_WEBHOOKS, runReportSync, type SyncReport } from '../src/lib/reportSync'
+import { REPORT_WEBHOOKS, runReportSync, type CalculationFlowStatus } from '../src/lib/reportSync'
 import { readAppLocation } from '../src/lib/appNavigation'
 
 // ── Shared test data ──────────────────────────────────────────────────────────
 
-const old = { report_id: 'r54', updated_at: '2026-01-01' }
-const fresh = { ...old, updated_at: '2026-01-02' }
+const completed: CalculationFlowStatus = { status: 'completed', data_date: '2026-09-27' }
 
 // Edge function URL used instead of direct n8n call for webhook 151
 const EDGE_FN_URL = 'https://example.supabase.co/functions/v1/invoke-webhook-151'
@@ -16,14 +15,22 @@ function fixture(status = 202) {
   const calls: { url: URL; init?: RequestInit }[] = []
   const statuses: string[] = []
   const controller = new AbortController()
-  let reads = 0
+  const statusRunIds: string[] = []
+  const reportDates: string[] = []
   let jobIdReceived: string | undefined
   return {
-    calls, statuses, controller,
+    calls, statuses, controller, statusRunIds, reportDates,
     get jobIdReceived() { return jobIdReceived },
     options: {
       schema: 'other_project', projectId: 'P2', signal: controller.signal, waitMs: 0,
-      readReport: async (): Promise<SyncReport | null> => reads++ === 0 ? old : fresh,
+      readCalculationFlowStatus: async (pipelineRunId: string): Promise<CalculationFlowStatus | null> => {
+        statusRunIds.push(pipelineRunId)
+        return completed
+      },
+      readReportId: async (dataDate: string) => {
+        reportDates.push(dataDate)
+        return 'r54'
+      },
       onStep: (id: string, state: string) => { statuses.push(`${id}:${state}`) },
       onJobCreated: (jobId: string) => { jobIdReceived = jobId },
       edgeFunctionUrl: EDGE_FN_URL,
@@ -64,6 +71,8 @@ test('shares one run UUID across the browser steps and the 151 handoff and gener
   ])
   const pipelineRunId = JSON.parse(String(f.calls[0].init?.body)).flow_parameters.pipeline_run_id
   expect(pipelineRunId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  expect(f.statusRunIds).toEqual([pipelineRunId])
+  expect(f.reportDates).toEqual(['2026-09-27'])
   for (const [index, call] of f.calls.entries()) {
     expect(call.init?.method).toBe('POST')
     expect(call.url.search).toBe('')
@@ -79,6 +88,7 @@ test('shares one run UUID across the browser steps and the 151 handoff and gener
   await runReportSync(rerun.options)
   const rerunId = JSON.parse(String(rerun.calls[0].init?.body)).flow_parameters.pipeline_run_id
   expect(rerunId).not.toBe(pipelineRunId)
+  expect(rerun.statusRunIds).toEqual([rerunId])
 })
 
 for (const status of [204, 400, 500]) test(`stops at a non-202 response (${status})`, async () => {
@@ -104,16 +114,38 @@ test('does not start a later workflow before the earlier request has resolved', 
   const run = runReportSync(f.options)
   await expect.poll(() => f.calls.length).toBe(1)
   expect(f.statuses).not.toContain('149B:loading')
+  expect(f.statusRunIds).toHaveLength(0)
   release(new Response('', { status: 202 }))
   await run
   expect(f.calls).toHaveLength(8)   // 152 and 155 are server-side
 })
 
-test('does not pass an old report ID downstream if calculations never update', async () => {
+test('ignores an older completed run and waits for the current run', async () => {
   const f = fixture()
-  f.options.readReport = async () => old
-  await expect(runReportSync(f.options)).rejects.toThrow('no new or updated report')
+  const olderPipelineRunId = crypto.randomUUID()
+  const flowByRunId = new Map([[olderPipelineRunId, completed]])
+  f.options.readCalculationFlowStatus = async (pipelineRunId) => flowByRunId.get(pipelineRunId) ?? null
+  await expect(runReportSync(f.options)).rejects.toThrow('no completion status for this run and reporting week')
   expect(f.calls).toHaveLength(1)
+  expect(f.reportDates).toHaveLength(0)
+})
+
+for (const status of ['failed', 'cancelled'] as const) {
+  test(`stops at webhook 149 when the flow status is ${status}`, async () => {
+    const f = fixture()
+    f.options.readCalculationFlowStatus = async () => ({ status, data_date: null })
+    await expect(runReportSync(f.options)).rejects.toThrow(`Webhook 149 (Calculations) ${status}`)
+    expect(f.calls).toHaveLength(1)
+    expect(f.reportDates).toHaveLength(0)
+  })
+}
+
+test('stops before the report lookup when completion has no data date', async () => {
+  const f = fixture()
+  f.options.readCalculationFlowStatus = async () => ({ status: 'completed', data_date: null })
+  await expect(runReportSync(f.options)).rejects.toThrow('completed without a data date')
+  expect(f.calls).toHaveLength(1)
+  expect(f.reportDates).toHaveLength(0)
 })
 
 test('stops at the failing later webhook and surfaces its identity', async () => {
@@ -129,13 +161,14 @@ test('stops at the failing later webhook and surfaces its identity', async () =>
 
 test('honours cancellation and metadata errors before calling later workflows', async () => {
   const f = fixture()
-  f.options.readReport = async () => { f.controller.abort(); return fresh }
+  f.options.readCalculationFlowStatus = async () => { f.controller.abort(); return completed }
   await expect(runReportSync(f.options)).rejects.toThrow()
-  expect(f.calls).toHaveLength(0)
+  expect(f.calls).toHaveLength(1)
+  expect(f.reportDates).toHaveLength(0)
   const failed = fixture()
-  failed.options.readReport = async () => { throw new Error('permission denied') }
+  failed.options.readCalculationFlowStatus = async () => { throw new Error('permission denied') }
   await expect(runReportSync(failed.options)).rejects.toThrow('permission denied')
-  expect(failed.calls).toHaveLength(0)
+  expect(failed.calls).toHaveLength(1)
 })
 
 // ── Webhook 151 edge-function path ────────────────────────────────────────────

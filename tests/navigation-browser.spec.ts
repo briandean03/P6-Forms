@@ -85,13 +85,34 @@ test('current week appears only after report readiness is confirmed', async ({ p
 
 test('sync sequence disables duplicates and stops visibly at a rejected webhook', async ({ page }) => {
   const requests: { url: string; body: Record<string, unknown> }[] = []
-  let updated = false
-  await page.route('https://sample.supabase.co/rest/v1/dbp6_0008_weekly_reports_calculations**', route => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ report_id: 'r54', updated_at: updated ? '2026-01-02' : '2026-01-01' }),
-  }))
+  let completed = false
+  let reportLookups = 0
+  await page.route('**/rest/v1/rpc/report_calculation_flow_status', async route => {
+    const first = requests[0].body.flow_parameters as Record<string, unknown>
+    expect(route.request().postDataJSON()).toEqual({
+      p_schema_name: 'test_schema', p_project_id: 'P2',
+      p_pipeline_run_id: first.pipeline_run_id, p_week_num: 54,
+    })
+    if (!completed) {
+      completed = true
+      return route.fulfill({ json: [] })
+    }
+    return route.fulfill({ json: [{ status: 'completed', data_date: '2026-09-27', report_id: null }] })
+  })
+  await page.route('https://sample.supabase.co/rest/v1/dbp6_0008_weekly_reports_calculations**', route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(completed).toBe(true)
+    expect(params.get('project_id')).toBe('eq.P2')
+    expect(params.get('week_num')).toBe('eq.54')
+    expect(params.get('data_date')).toBe('eq.2026-09-27')
+    expect(params.get('report_type')).toBe('eq.Weekly Progress Report')
+    expect(params.get('limit')).toBe('2')
+    expect(params.get('select')).toBe('report_id')
+    reportLookups++
+    return route.fulfill({ json: [{ report_id: 'r54' }] })
+  })
   await page.route('https://pmc2p2c.app.n8n.cloud/**', async route => {
     requests.push({ url: route.request().url(), body: route.request().postDataJSON() })
-    if (requests.length === 1) updated = true
     await new Promise(resolve => setTimeout(resolve, 150))
     await route.fulfill({ status: requests.length === 3 ? 500 : 202, body: 'test response' })
   })
@@ -108,10 +129,12 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   await run.click()
   await expect(page.getByRole('button', { name: 'Running report sequence…' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Run', exact: true }).first()).toBeDisabled()
-  await expect(page.getByText('Webhook 149C (QA/QC) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Webhook 149C (QA/QC) returned HTTP 500; expected 200 or 202.', { exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(run).toBeEnabled()
   expect(requests).toHaveLength(3)
+  expect(reportLookups).toBe(1)
   expect(requests[0].body.flow_parameters).toMatchObject({ pipeline_run_id: expect.any(String) })
+  expect(requests[0].body.flow_parameters).not.toHaveProperty('report_id')
   expect(requests[2].body).toEqual({ flow_parameters: {
     ...requests[0].body.flow_parameters as Record<string, unknown>,
     schema: 'test_schema',
@@ -119,3 +142,22 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
     report_id: 'r54',
   } })
 })
+
+for (const reports of [[], [{ report_id: 'r54' }, { report_id: 'r54-other' }]]) {
+  test(`sync sequence stops when the completed run matches ${reports.length} reports`, async ({ page }) => {
+    let webhookCalls = 0
+    await page.route('https://pmc2p2c.app.n8n.cloud/**', async route => {
+      webhookCalls++
+      await route.fulfill({ status: 200, body: 'accepted' })
+    })
+    await page.route('**/rest/v1/rpc/report_calculation_flow_status', route =>
+      route.fulfill({ json: [{ status: 'completed', data_date: '2026-09-27' }] }))
+    await page.route('**/rest/v1/dbp6_0008_weekly_reports_calculations**', route => route.fulfill({ json: reports }))
+
+    await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=test_schema&tab=projectdata`)
+    await page.getByRole('button', { name: 'Sync', exact: true }).click()
+    await page.getByRole('button', { name: 'Run report sequence', exact: true }).click()
+    await expect(page.getByText(reports.length ? /multiple Weekly Progress Reports match/ : /no Weekly Progress Report with a report ID/)).toBeVisible()
+    expect(webhookCalls).toBe(1)
+  })
+}

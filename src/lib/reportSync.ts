@@ -11,7 +11,10 @@ export const REPORT_WEBHOOKS = [
   { id: '155',  label: 'WR sections generator',     url: 'https://pmc2p2c.app.n8n.cloud/webhook/912a4eb3-39cf-4f60-8a33-426406bee45c' },
 ] as const
 
-export type SyncReport = { report_id: string; updated_at: string | null }
+export type CalculationFlowStatus = {
+  status: 'completed' | 'failed' | 'cancelled'
+  data_date: string | null
+}
 
 type StepStatus = 'loading' | 'accepted' | 'waiting' | 'error'
 
@@ -32,7 +35,8 @@ export async function runReportSync(options: {
   schema: string
   projectId: string
   signal: AbortSignal
-  readReport: () => Promise<SyncReport | null>
+  readCalculationFlowStatus: (pipelineRunId: string) => Promise<CalculationFlowStatus | null>
+  readReportId: (dataDate: string) => Promise<string>
   onStep: (id: string, status: StepStatus) => void
   // Called with the job_id returned by the edge function so the caller can
   // subscribe to Realtime updates on dbp6_0008_report_jobs.
@@ -42,7 +46,7 @@ export async function runReportSync(options: {
   edgeFunctionUrl?: string
   waitMs?: number  // poll interval for webhook 149; defaults to 3000
 }): Promise<{ reportId: string; jobId: string }> {
-  const { schema, projectId, signal, readReport, onStep } = options
+  const { schema, projectId, signal, readCalculationFlowStatus, readReportId, onStep } = options
   if (!schema || schema === 'public' || !projectId)
     throw new Error('Select a project with its own schema before generating reports.')
 
@@ -57,11 +61,6 @@ export async function runReportSync(options: {
   let jobId: string | undefined
 
   try {
-    onStep(step.id, 'loading')
-    // Snapshot first: never pass an old report to later steps just because 149
-    // accepted the request. updated_at is maintained by the calculations table.
-    const before = await readReport()
-
     for (step of REPORT_WEBHOOKS) {
       signal.throwIfAborted()
       onStep(step.id, 'loading')
@@ -97,19 +96,25 @@ export async function runReportSync(options: {
         throw new Error(`Webhook ${step.id} (${step.label}) returned HTTP ${response.status}; expected 200 or 202.`)
       }
 
-      // ── Webhook 149: poll until a new/updated calculation report appears ──────────
+      // Wait for the calculation workflow to finish this pipeline run.
       if (step.id === '149') {
         onStep(step.id, 'waiting')
         for (let attempt = 0; attempt < 40; attempt++) {
           signal.throwIfAborted()
-          const report = await readReport()
-          if (report && (!before || report.report_id !== before.report_id || report.updated_at !== before.updated_at)) {
-            reportId = report.report_id
+          const flow = await readCalculationFlowStatus(pipelineRunId)
+          signal.throwIfAborted()
+          if (flow?.status === 'failed' || flow?.status === 'cancelled') {
+            throw new Error(`Webhook 149 (Calculations) ${flow.status} for this report run.`)
+          }
+          if (flow?.status === 'completed') {
+            if (!flow.data_date) throw new Error('Webhook 149 completed without a data date for this report run.')
+            reportId = await readReportId(flow.data_date)
+            signal.throwIfAborted()
             break
           }
           await new Promise<void>(resolve => setTimeout(resolve, options.waitMs ?? 3000))
         }
-        if (!reportId) throw new Error('Calculations were accepted, but no new or updated report became visible for this project and week within two minutes. Check workflow 149 and SELECT access/RLS on weekly_reports_calculations. Later webhooks were not called.')
+        if (!reportId) throw new Error('Webhook 149 was accepted, but no completion status for this run and reporting week was found within two minutes.')
       }
 
       // ── Webhook 151: hand off to server-side orchestration ────────────────────────
