@@ -88,6 +88,7 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   let completed = false
   let reportLookups = 0
   await page.route('**/rest/v1/rpc/report_calculation_flow_status', async route => {
+    expect(route.request().headers()['content-profile']).toBe('public')
     const first = requests[0].body.flow_parameters as Record<string, unknown>
     expect(route.request().postDataJSON()).toEqual({
       p_schema_name: 'test_schema', p_project_id: 'P2',
@@ -101,6 +102,7 @@ test('sync sequence disables duplicates and stops visibly at a rejected webhook'
   })
   await page.route('https://sample.supabase.co/rest/v1/dbp6_0008_weekly_reports_calculations**', route => {
     const params = new URL(route.request().url()).searchParams
+    expect(route.request().headers()['accept-profile']).toBe('test_schema')
     expect(completed).toBe(true)
     expect(params.get('project_id')).toBe('eq.P2')
     expect(params.get('week_num')).toBe('eq.54')

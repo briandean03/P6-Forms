@@ -467,7 +467,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         schema: schemaName, projectId: projectTextId, signal: controller.signal,
         readCalculationFlowStatus: async (pipelineRunId): Promise<CalculationFlowStatus | null> => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const { data: flows, error } = await (supabase as any).rpc('report_calculation_flow_status', {
+          const { data: flows, error } = await (supabase as any).schema('public').rpc('report_calculation_flow_status', {
             p_schema_name: schemaName,
             p_project_id: projectTextId,
             p_pipeline_run_id: pipelineRunId,
