@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { useAppNavigation } from '@/lib/appNavigation'
 import { supabase, supabaseReady, schemaClient } from '@/lib/supabase'
-import type { ProjectData } from '@/types/database'
+import type { P6ProjectMapping, ProjectData } from '@/types/database'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Notification } from '@/components/Notification'
 import { useNotification } from '@/hooks/useNotification'
@@ -262,13 +262,30 @@ const allNavItems: NavItem[] = navSections.flatMap(s => s.items)
 const navigationTabs: TabKey[] = [...allNavItems.map(item => item.key), 'weekly_dashboard']
 
 interface ProjectInfo {
-  id: string
+  id: string | null
   projectname: string | null
   contractorsname: string | null
   textProjectId: string | null
   location: string | null
   startdate: string | null
   enddate: string | null
+  schemaName?: string
+  setupMessage?: string
+}
+
+const PROJECT_CARD_FIELDS = 'dgt_dbp6bd00projectdataid, dgt_projectname, dgt_contractorsname, dgt_projectid, dgt_location, dgt_projectstartdate, dgt_projectenddate'
+type ProjectCardRow = Pick<ProjectData, 'dgt_dbp6bd00projectdataid' | 'dgt_projectname' | 'dgt_contractorsname' | 'dgt_projectid' | 'dgt_location' | 'dgt_projectstartdate' | 'dgt_projectenddate'>
+
+function projectCard(row: ProjectCardRow): ProjectInfo {
+  return {
+    id: row.dgt_dbp6bd00projectdataid,
+    projectname: row.dgt_projectname,
+    contractorsname: row.dgt_contractorsname,
+    textProjectId: row.dgt_projectid,
+    location: row.dgt_location,
+    startdate: row.dgt_projectstartdate,
+    enddate: row.dgt_projectenddate,
+  }
 }
 
 function App() {
@@ -329,37 +346,60 @@ function App() {
       setDbConnectionError(true)
       return
     }
-    const { data, error } = await supabase
-      .from('dbp6_0000_projectdata')
-      .select('*')
-      .order('dgt_projectname', { ascending: true })
-    if (error) {
-      setDbConnectionError(true)
-      return
+    const publicDb = supabase.schema('public')
+    const [publicProjects, mappingResult] = await Promise.all([
+      publicDb.from('dbp6_0000_projectdata').select(PROJECT_CARD_FIELDS),
+      publicDb.from('p6_project_mapping').select('dgt_projectid, schema_name'),
+    ])
+    const projects = ((publicProjects.data ?? []) as ProjectCardRow[]).map(projectCard)
+    const publicProjectCodes = new Set(projects.map(project => project.textProjectId))
+    const mappings = Array.isArray(mappingResult.data)
+      ? mappingResult.data as Pick<P6ProjectMapping, 'dgt_projectid' | 'schema_name'>[]
+      : []
+    const newProjects = new Map<string, Set<string>>()
+    for (const mapping of mappings) {
+      const { dgt_projectid: projectCode, schema_name: schema } = mapping
+      if (!projectCode || !schema || schema === 'public' || publicProjectCodes.has(projectCode)) continue
+      const schemas = newProjects.get(projectCode) ?? new Set<string>()
+      schemas.add(schema)
+      newProjects.set(projectCode, schemas)
     }
-    const rows = data as ProjectData[] | null
-    if (rows) {
-      setProjectInfo(rows.map(p => ({
-        id: p.dgt_dbp6bd00projectdataid,
-        projectname: p.dgt_projectname,
-        contractorsname: p.dgt_contractorsname,
-        textProjectId: p.dgt_projectid,
-        location: p.dgt_location,
-        startdate: p.dgt_projectstartdate,
-        enddate: p.dgt_projectenddate,
-      })))
-    }
+    const mappedProjects = await Promise.all(Array.from(newProjects, async ([projectCode, schemas]): Promise<ProjectInfo> => {
+      const [schemaName] = schemas
+      const placeholder: ProjectInfo = {
+        id: null,
+        projectname: schemas.size === 1 ? schemaName.charAt(0).toUpperCase() + schemaName.slice(1) : projectCode,
+        textProjectId: projectCode,
+        contractorsname: null,
+        location: null,
+        startdate: null,
+        enddate: null,
+      }
+      if (schemas.size > 1) return { ...placeholder, setupMessage: 'This project has conflicting schema mappings.' }
+
+      const { data: row, error } = await schemaClient(schemaName).from('dbp6_0000_projectdata')
+        .select(PROJECT_CARD_FIELDS).eq('dgt_projectid', projectCode).maybeSingle()
+      if (error) return { ...placeholder, setupMessage: 'Project data could not be loaded. Check the schema access and project setup.' }
+      if (!row) return { ...placeholder, setupMessage: 'No project data is available for this project code.' }
+      return { ...projectCard(row as ProjectCardRow), schemaName }
+    }))
+
+    const available = [...projects, ...mappedProjects]
+    available.sort((a, b) => (a.projectname ?? '').localeCompare(b.projectname ?? ''))
+    setProjectInfo(available)
+    setDbConnectionError(available.length === 0 && Boolean(publicProjects.error || mappingResult.error))
   }
 
   useEffect(() => {
     fetchProjectInfo()
   }, [])
 
-  const handleSelectProject = async (projectId: string) => {
+  const handleSelectProject = async (projectId: string | null) => {
+    if (!projectId) return
     const project = projectInfo.find(p => p.id === projectId)
-    let schemaName = 'public'
-    if (project?.textProjectId) {
-      const { data } = await supabase
+    let schemaName = project?.schemaName ?? 'public'
+    if (!project?.schemaName && project?.textProjectId) {
+      const { data } = await supabase.schema('public')
         .from('p6_project_mapping')
         .select('schema_name')
         .eq('dgt_projectid', project.textProjectId)
@@ -543,7 +583,7 @@ function App() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {projectInfo.map(p => (
                 <div
-                  key={p.id}
+                  key={p.id ?? `mapping:${p.textProjectId}`}
                   className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 hover:shadow-md transition-shadow flex flex-col"
                 >
                   <div className="flex-1">
@@ -570,10 +610,12 @@ function App() {
                     {p.textProjectId && (
                       <p className="text-xs font-mono text-gray-400 mt-2">{p.textProjectId}</p>
                     )}
+                    {p.setupMessage && <p className="text-sm text-gray-600 mt-2">{p.setupMessage}</p>}
                   </div>
                   <button
                     onClick={() => handleSelectProject(p.id)}
-                    className="mt-4 w-full px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors"
+                    disabled={!p.id}
+                    className="mt-4 w-full px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
                   >
                     Open Project
                   </button>

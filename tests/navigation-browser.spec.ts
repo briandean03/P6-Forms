@@ -54,6 +54,43 @@ test('section clicks replace history; Back/Forward and refresh restore the proje
   expect(errors).toEqual([])
 })
 
+test('lists mapped projects without a public project row and opens them when accessible', async ({ page }) => {
+  const jade = { ...project, dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-000000000002', dgt_projectid: 'PRJ-JAD-04', dgt_projectname: 'Jade New Development' }
+  let jadeAccess = false
+  await page.route('**/rest/v1/p6_project_mapping**', route => {
+    expect(route.request().headers()['accept-profile']).toBe('public')
+    return route.fulfill({ json: [
+      { dgt_projectid: 'P2', schema_name: 'test_schema' },
+      { dgt_projectid: jade.dgt_projectid, schema_name: 'jade' },
+    ] })
+  })
+  await page.route('**/rest/v1/dbp6_0000_projectdata**', route => {
+    const request = route.request()
+    if (request.headers()['accept-profile'] !== 'jade') return route.fallback()
+    if (!jadeAccess) return route.fulfill({ status: 401, json: { code: '42501', message: 'permission denied for schema jade' } })
+    const filters = new URL(request.url()).searchParams
+    if (filters.get('select')?.includes('dgt_projectname') && !filters.has('dgt_dbp6bd00projectdataid')) {
+      expect(filters.get('dgt_projectid')).toBe('eq.PRJ-JAD-04')
+    }
+    return route.fulfill({ json: request.headers().accept?.includes('object') ? jade : [jade] })
+  })
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Test Project', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Jade', exact: true })).toBeVisible()
+  await expect(page.getByText('Project data could not be loaded.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open Project', exact: true }).and(page.locator(':disabled'))).toHaveCount(1)
+
+  jadeAccess = true
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Jade New Development', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open Project', exact: true })).toHaveCount(2)
+  await page.getByRole('heading', { name: 'Jade New Development', exact: true })
+    .locator('../..').getByRole('button', { name: 'Open Project', exact: true }).click()
+  await expect(page).toHaveURL(/(?:\?|&)schema=jade(?:&|$)/)
+  await expect(page).toHaveURL(/(?:\?|&)project=00000000-0000-0000-0000-000000000002(?:&|$)/)
+})
+
 test('current week appears only after report readiness is confirmed', async ({ page }) => {
   let ready = false
   const previous = { ...sections[0], report_id: 'r53', week_num: 53, data_date: '2026-09-20', title: 'Previous report section' }
