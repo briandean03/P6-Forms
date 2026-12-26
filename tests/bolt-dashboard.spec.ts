@@ -443,3 +443,81 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
   await expect(page.locator('html')).not.toHaveClass(/bolt-dashboard-printing/)
   expect(errors).toEqual([])
 })
+
+test('Progress variance expands from phase names to trade names across reporting weeks', async ({ page }) => {
+  const tradeLookups: string[] = []
+  const varianceTitle = 'Progress Variance Contributors & Recovery'
+  await page.route('https://sample.supabase.co/**', async route => {
+    const request = route.request()
+    const uri = new URL(request.url())
+    const table = uri.pathname.split('/').pop()
+    let data: unknown = []
+    if (table === 'dbp6_0000_projectdata') data = request.headers().accept?.includes('object') ? project : [project]
+    if (table === 'p6_project_mapping') data = { schema_name: 'other_project' }
+    if (table === 'dbp6_0008_dashboard_structures') {
+      data = structures.filter(row => !uri.searchParams.has('structure_id') || `eq.${row.structure_id}` === uri.searchParams.get('structure_id'))
+        .map(row => ({ ...row, structure_plan: { pages: [{ page_id: 'progress', title: 'Progress', widgets: [{ widget_id: 'WGT-018' }] }] } }))
+    }
+    if (table === 'dbp6_0008_dashboard_designs') data = [{ design_id: 'design', design_specification: {} }]
+    if (table === 'dbp6_0015_trades') {
+      const profile = request.headers()['accept-profile'] ?? 'public'
+      tradeLookups.push(profile)
+      if (profile === 'other_project') {
+        expect(uri.searchParams.get('trade_code')).toBe('in.(EL,PL)')
+        data = [{ trade_code: 'PL', trade_name: 'Plumbing Works' }]
+      } else {
+        expect(uri.searchParams.get('dgt_tradecode')).toBe('in.(EL)')
+        data = [{ dgt_tradecode: 'EL', dgt_tradename: 'Electrical Works' }]
+      }
+    }
+    if (table === 'dbp6_0008_dashboard_widgets') {
+      const current = uri.searchParams.get('report_id') === 'eq.r56'
+      const ast = current ? {
+        type: 'data_table', title: varianceTitle, semantic_role: 'progress_variance_contribution',
+        content: {
+          summary: { net_variance_pp: -1.23456 },
+          columns: [
+            { key: 'phase_code', label: 'Phase' }, { key: 'trade_code', label: 'Trade' },
+            { key: 'net_contribution_pp', label: 'Net Contribution (pp)', data_type: 'number' },
+            { key: 'recovery_feasibility', label: 'Recovery Feasibility' },
+          ],
+          rows: [
+            { row_type: 'trade_contributor', phase_code: 'CN', trade_code: 'PL', net_contribution_pp: -1.23456, recovery_feasibility: null },
+            { row_type: 'phase_subtotal', phase_code: 'CN', net_contribution_pp: -1.23456 },
+            { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'EL', net_contribution_pp: 0, recovery_feasibility: null },
+            { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'FP', trade_name: 'Fire Protection Works', net_contribution_pp: 0 },
+          ],
+        },
+      } : {
+        type: 'lookahead_table', title: 'Two-Week Lookahead', semantic_role: 'two_week_lookahead',
+        content: { columns: [{ key: 'activity_name', label: 'Activity' }], rows: [{ activity_name: 'Lookahead activity' }] },
+      }
+      data = [{ widget_id: 'WGT-018', page_id: 'progress', widget_order: 1, widget_record_id: ast.semantic_role,
+        widget_type: ast.type, widget_title: ast.title, widget_ast: ast, data_status: 'available' }]
+    }
+    await route.fulfill({ json: data })
+  })
+
+  await page.goto(url)
+  const variance = page.getByRole('region', { name: varianceTitle, exact: true })
+  await expect(variance.getByText('Project total', { exact: true })).toBeVisible()
+  await expect(variance.getByRole('cell', { name: 'CN', exact: true })).toHaveCount(0)
+  await expect(variance.getByText('Plumbing Works', { exact: true })).toBeHidden()
+  await variance.getByRole('button', { name: 'Expand Construction', exact: true }).click()
+  const plumbing = variance.getByRole('row').filter({ hasText: 'Plumbing Works' })
+  await expect(plumbing.getByRole('cell', { name: '-1.2346', exact: true })).toBeVisible()
+  await expect(plumbing.getByRole('cell', { name: 'Not Assessed', exact: true })).toBeVisible()
+  await expect(variance.getByRole('cell', { name: 'PL', exact: true })).toHaveCount(0)
+  await variance.getByRole('button', { name: 'Collapse Construction', exact: true }).click()
+  await expect(plumbing).toBeHidden()
+  await variance.getByRole('button', { name: 'Expand Engineering', exact: true }).click()
+  await expect(variance.getByText('Electrical Works', { exact: true })).toBeVisible()
+  await expect(variance.getByText('Fire Protection Works', { exact: true })).toBeVisible()
+  expect(tradeLookups).toEqual(['other_project', 'public'])
+
+  await page.getByLabel('Select reporting week').selectOption('s55')
+  const lookahead = page.getByRole('region', { name: 'Two-Week Lookahead', exact: true })
+  await expect(lookahead.getByText('Lookahead activity', { exact: true })).toBeVisible()
+  await expect(lookahead.getByRole('columnheader', { name: 'Phase / Trade', exact: true })).toHaveCount(0)
+  expect(tradeLookups).toHaveLength(2)
+})
