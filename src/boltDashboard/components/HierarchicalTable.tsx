@@ -66,12 +66,12 @@ export function HierarchicalTable({ theme, c }: { theme: ThemeTokens; c: Record<
   if (!rows.length) return <p className="text-sm p-3">No hierarchy data available.</p>
   return <div className="print-collapse overflow-auto" style={{ maxHeight: 420 }}>
     <table className="w-full border-collapse text-[12px]">
-      <thead><tr style={{ background: theme.colors.table_header_bg ?? '#F4F3F8' }}>{columns.map(col => <th key={col.key} className="px-3 py-2 text-left whitespace-nowrap">{col.label}</th>)}</tr></thead>
+      <thead><tr style={{ background: theme.colors.table_header_bg ?? '#F4F3F8' }}>{columns.map(col => <th key={col.key} className="px-3 py-2 whitespace-nowrap" style={{ textAlign: col.alignment === 'center' ? 'center' : 'left' }}>{col.label}</th>)}</tr></thead>
       <tbody>{rows.map(row => {
         const id = idOf(row), open = isOpen(id)
         const expandable = parentIds.has(id) || row[expandField] === true
         return <tr key={id} className={visible(row) ? '' : 'bolt-hierarchy-hidden'} style={{ borderBottom: `1px solid ${theme.colors.subtle_border ?? '#ECEAF6'}` }}>
-          {columns.map((col, index) => <td key={col.key} className="px-3 py-2 whitespace-nowrap" style={{ textAlign: col.alignment === 'right' ? 'right' : 'left', color: theme.colors.text_primary, fontWeight: levelOf(row) === 0 ? 700 : 400 }}>
+          {columns.map((col, index) => <td key={col.key} className="px-3 py-2 whitespace-nowrap" style={{ textAlign: col.alignment === 'center' || col.alignment === 'right' ? col.alignment : 'left', color: theme.colors.text_primary, fontWeight: levelOf(row) === 0 ? 700 : 400 }}>
             <span className="inline-flex items-center gap-1" style={{ paddingLeft: index === 0 ? levelOf(row) * 16 : 0 }}>
               {index === 0 && expandable && <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(row[col.key] ?? id)}`} className="no-print p-1 rounded hover:bg-gray-100" onClick={() => setOverrides(previous => ({ ...previous, [id]: !open }))}>{open ? '▾' : '▸'}</button>}
               <span>{formatHierarchyValue(row[col.key], col)}</span>
