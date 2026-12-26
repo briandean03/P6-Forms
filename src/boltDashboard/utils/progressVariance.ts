@@ -7,10 +7,17 @@ const VARIANCE_ROLE = 'progress_variance_contribution'
 const LABEL_COLUMNS = new Set(['hierarchy_label', 'phase_code', 'phase_name', 'trade_code', 'trade_name', 'contributor', 'contributor_code'])
 const VARIANCE_FIELDS = ['behind_plan_contribution_pp', 'ahead_of_plan_offset_pp', 'net_contribution_pp']
 
-function hasZeroVariance(row: Row) {
-  return VARIANCE_FIELDS.every(field => {
+function varianceDecimals(ast: WidgetAst) {
+  const value = (ast.render_options as Row | undefined)?.percentage_point_decimals
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 20 ? value : 4
+}
+
+function hasDisplayedZero(row: Row, format: Intl.NumberFormat) {
+  return VARIANCE_FIELDS.some(field => {
     const value = row[field]
-    return value === 0 || (typeof value === 'string' && value.trim() !== '' && Number(value) === 0)
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return false
+    const number = Number(value)
+    return Number.isFinite(number) && format.format(Math.abs(number)) === '0'
   })
 }
 
@@ -46,16 +53,27 @@ export function isProgressVariance(widget: WidgetRow) {
   return widget.widget_id === 'WGT-018' && (widget.widget_ast.semantic_role ?? widget.semantic_role) === VARIANCE_ROLE
 }
 
+function visibleVarianceRows(ast: WidgetAst, format: Intl.NumberFormat) {
+  const rows = sourceRows(ast.content)
+  const hiddenPhases = new Set(rows.filter(row => row.row_type === 'phase_subtotal' && hasDisplayedZero(row, format)).map(phaseCode))
+  return rows.filter(row => !hiddenPhases.has(phaseCode(row)) && !hasDisplayedZero(row, format))
+}
+
+function varianceFormatter(ast: WidgetAst) {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: varianceDecimals(ast) })
+}
+
 export function varianceTradeCodes(widgets: WidgetRow[]) {
-  return [...new Set(widgets.filter(isProgressVariance).flatMap(widget => sourceRows(widget.widget_ast.content)
-    .filter(row => row.row_type === 'trade_contributor' && !hasZeroVariance(row) && !nameFor(tradeCode(row), row.trade_name, row.trade_label))
+  return [...new Set(widgets.filter(isProgressVariance).flatMap(widget => visibleVarianceRows(widget.widget_ast, varianceFormatter(widget.widget_ast))
+    .filter(row => row.row_type === 'trade_contributor' && !nameFor(tradeCode(row), row.trade_name, row.trade_label))
     .map(tradeCode).filter(Boolean)))].sort()
 }
 
 export function progressVarianceHierarchy(ast: WidgetAst, tradeNames: ReadonlyMap<string, string>): WidgetAst {
   const content = ast.content
-  const rows = sourceRows(content)
-  if (!rows.length) return ast
+  if (!sourceRows(content).length) return ast
+  const format = varianceFormatter(ast)
+  const rows = visibleVarianceRows(ast, format)
 
   const options = (ast.render_options ?? {}) as Row
   const summary = (content.summary ?? {}) as Row
@@ -74,20 +92,18 @@ export function progressVarianceHierarchy(ast: WidgetAst, tradeNames: ReadonlyMa
     ahead_of_plan_offset_pp: summary.gross_ahead_of_plan_pp,
     net_contribution_pp: summary.net_variance_pp,
   }
-  const hasVisibleRows = rows.some(row => !hasZeroVariance(row))
+  const hasVisibleRows = rows.length > 0
   const showTotal = options.show_net_project_total !== false && Object.values(totals).some(value => value != null)
-    && (hasVisibleRows || !hasZeroVariance(totals))
+    && !hasDisplayedZero(totals, format)
   const hierarchy: Row[] = showTotal ? [{
     ...totals, row_type: 'project_total', row_id: totalId, parent_id: null,
     hierarchy_label: 'Project total', hierarchy_level: 0, is_expandable: hasVisibleRows,
   }] : []
   const phaseLevel = showTotal ? 1 : 0
   for (const { phase_code: code } of orderReportPhases([...groups.keys()].map(phase_code => ({ phase_code })))) {
-    const { phase, trades: phaseTrades } = groups.get(code)!
-    const trades = phaseTrades.filter(trade => !hasZeroVariance(trade))
-    if (!trades.length && (!phase || hasZeroVariance(phase))) continue
+    const { phase, trades } = groups.get(code)!
     const id = `phase:${code}`
-    const phaseName = nameFor(code, phase?.phase_name, phase?.phase_label, phaseTrades[0]?.phase_name, phaseTrades[0]?.phase_label)
+    const phaseName = nameFor(code, phase?.phase_name, phase?.phase_label, trades[0]?.phase_name, trades[0]?.phase_label)
       ?? REPORT_PHASE_NAMES[code] ?? ({ ML: 'Milestones', UNASSIGNED: 'Unassigned' } as Record<string, string>)[code]
       ?? 'Phase name unavailable'
     hierarchy.push({
@@ -114,7 +130,7 @@ export function progressVarianceHierarchy(ast: WidgetAst, tradeNames: ReadonlyMa
     .map(source => {
       const column = { ...source, alignment: 'center' }
       const key = String(source.key)
-      if (key.endsWith('_pp')) return { ...column, decimal_places: options.percentage_point_decimals ?? 4 }
+      if (key.endsWith('_pp')) return { ...column, decimal_places: varianceDecimals(ast) }
       if (key === 'recovery_feasibility') return { ...column, null_label: options.null_recovery_label ?? 'Not Assessed' }
       if (key === 'programme_impact') return { ...column, null_label: options.null_programme_impact_label ?? 'Unverified' }
       return column
