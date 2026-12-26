@@ -521,3 +521,78 @@ test('Progress variance expands from phase names to trade names across reporting
   await expect(lookahead.getByRole('columnheader', { name: 'Phase / Trade', exact: true })).toHaveCount(0)
   expect(tradeLookups).toHaveLength(2)
 })
+
+test('Dashboard renders supplied phase, type and safety data and distinguishes missing weekly plans from zero', async ({ page }) => {
+  const placements = ['WGT-013', 'WGT-005', 'WGT-046', 'WGT-041'].map(widget_id => ({ widget_id }))
+  await page.route('https://sample.supabase.co/**', async route => {
+    const request = route.request()
+    const uri = new URL(request.url())
+    const table = uri.pathname.split('/').pop()
+    let data: unknown = []
+    if (table === 'dbp6_0000_projectdata') data = request.headers().accept?.includes('object') ? project : [project]
+    if (table === 'p6_project_mapping') data = { schema_name: 'other_project' }
+    if (table === 'dbp6_0008_dashboard_structures') {
+      data = structures.filter(row => !uri.searchParams.has('structure_id') || `eq.${row.structure_id}` === uri.searchParams.get('structure_id'))
+        .map(row => ({ ...row, structure_plan: { pages: [{ page_id: 'report', title: 'Progress', widgets: placements }] } }))
+    }
+    if (table === 'dbp6_0008_dashboard_designs') data = [{ design_id: 'design', design_specification: {} }]
+    if (table === 'dbp6_0008_dashboard_widgets') {
+      const latest = uri.searchParams.get('report_id') === 'eq.r56'
+      const widgets = [
+        {
+          id: 'WGT-013', type: 'data_table', title: 'Progress by Phase', content: {
+            columns: [{ field: 'phase_name', label: 'Phase' }, { field: 'planned_percent_complete', label: 'Planned Progress %' }],
+            rows: [{ phase_code: 'CN', phase_name: null, planned_percent_complete: 24.5 },
+              { phase_code: 'GN', phase_name: 'Project-wide progress', planned_percent_complete: 27.5 }],
+          },
+        },
+        {
+          id: 'WGT-005', type: 'composite', title: 'Overall Engineering Status', content: { components: [{
+            component_type: 'data_table', title: 'Engineering Status by Type',
+            columns: [{ key: 'type_code', label: 'Type Code' }, { key: 'type_name', label: 'Type Name' }, { key: 'total', label: 'Total' }],
+            rows: [{ type_code: 'DWG', type_name: null, total: 25 }, { type_code: 'MAT', type_name: 'Materials for review', total: 3 }],
+            totals_row: { type_code: 'TOTAL', type_name: null, total: 28 },
+          }] },
+        },
+        {
+          id: 'WGT-046', type: 'kpi_group', title: 'Safety Performance Indicators', content: latest ? {
+            cards: [{ label: 'Lost Time Injuries', row_label: 'Outcome Indicators',
+              primary_metric: { value: 0, basis: 'Year to date', unit: 'cases' }, comparison_metric: { value: 0, basis: 'Since inception' } },
+            { label: 'Total Man-hours Worked', row_label: 'Workforce Exposure',
+              primary_metric: { value: 1682208, basis: 'Year to date' }, comparison_metric: { display_value: '2,386,868', basis: 'Since inception' } }],
+          } : { sections: [{ title: 'Outcome Indicators', cards: [{ label: 'Lost Time Injuries', value: 0, supporting_metrics: [{ value: 4 }] }] }] },
+        },
+        {
+          id: 'WGT-041', type: 'data_table', title: 'KPI Performance Detail', content: {
+            columns: [{ key: 'kpi_name', label: 'KPI' }, { key: 'weekly_planned_quantity', label: 'Weekly Planned Qty' }, { key: 'weekly_actual_quantity', label: 'Weekly Actual Qty' }],
+            rows: [{ kpi_name: 'Block Works', weekly_planned_quantity: latest ? null : 0, weekly_actual_quantity: 24 }],
+          },
+        },
+      ]
+      data = widgets.map((widget, widget_order) => ({ page_id: 'report', widget_order, widget_id: widget.id, widget_type: widget.type,
+        widget_title: widget.title, widget_ast: widget, widget_record_id: `${latest}-${widget.id}`, data_status: 'available' }))
+    }
+    await route.fulfill({ json: data })
+  })
+
+  await page.goto(url)
+  const phases = page.getByRole('region', { name: 'Progress by Phase', exact: true })
+  await expect(phases.getByRole('row').nth(1)).toContainText('Project-wide progress')
+  await expect(phases.getByRole('row').filter({ hasText: 'Construction' })).toContainText('24.5')
+  const engineering = page.getByRole('region', { name: 'Overall Engineering Status', exact: true })
+  await expect(engineering.getByRole('row').filter({ hasText: 'DWG' })).toContainText('Shop Drawings')
+  await expect(engineering.getByRole('row').filter({ hasText: 'MAT' })).toContainText('Materials for review')
+  const safety = page.getByRole('region', { name: 'Safety Performance Indicators', exact: true })
+  await expect(safety.getByText('Outcome Indicators', { exact: true })).toBeVisible()
+  await expect(safety.getByText('Year to date · Since inception 0', { exact: true })).toBeVisible()
+  await expect(safety.getByText('1,682,208', { exact: true })).toBeVisible()
+  await expect(safety.getByText('Year to date · Since inception 2,386,868', { exact: true })).toBeVisible()
+  const kpis = page.getByRole('region', { name: 'KPI Performance Detail', exact: true })
+  const missingPlan = kpis.getByText('Weekly planned quantities are unavailable for this update.', { exact: true })
+  await expect(missingPlan).toBeVisible()
+  await expect(kpis.getByRole('row').filter({ hasText: 'Block Works' }).getByRole('cell').nth(1)).toHaveText('—')
+  await page.getByLabel('Select reporting week').selectOption('s55')
+  await expect(kpis.getByRole('row').filter({ hasText: 'Block Works' }).getByRole('cell').nth(1)).toHaveText('0')
+  await expect(missingPlan).toHaveCount(0)
+  await expect(safety.getByText('ITD 4', { exact: true })).toBeVisible()
+})
