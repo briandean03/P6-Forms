@@ -583,7 +583,6 @@ export function WidgetRenderer({
               {String(donutComp?.title ?? "")}
             </p>
             <DonutChart
-              transmittalStatuses
               height={340}
               theme={theme}
               data={Array.isArray(donutContent.data) ? donutContent.data : []}
@@ -1003,7 +1002,6 @@ export function WidgetRenderer({
                       {String(donutComp.title ?? "")}
                     </p>
                     <DonutChart
-                      transmittalStatuses
                       theme={theme}
                       data={donutComp.data as ChartDatum[]}
                       categoryField={String(donutComp.category_field ?? "status_code")}
@@ -1048,7 +1046,6 @@ export function WidgetRenderer({
                       {String(distribution.title ?? "Status distribution")}
                     </p>
                     <DonutChart
-                      transmittalStatuses
                       height={360}
                       theme={theme}
                       data={distribution.data as ChartDatum[]}
@@ -1417,7 +1414,6 @@ export function WidgetRenderer({
               </p>
               {isWgt5 ? (
                 <DonutChart
-                  transmittalStatuses={isWgt5}
                   theme={theme}
                   data={distribution.data as ChartDatum[]}
                   categoryField={String(distribution.category_field ?? "status_code")}
@@ -1453,7 +1449,6 @@ export function WidgetRenderer({
                     {String(comp.title ?? "")}
                   </p>
                   <DonutChart
-                    transmittalStatuses={isWgt5}
                     theme={theme}
                     data={cc.data as ChartDatum[]}
                     categoryField={String(cc.category_field ?? "status")}
@@ -1480,7 +1475,6 @@ export function WidgetRenderer({
                     {String(comp.title ?? "")}
                   </p>
                   <DonutChart
-                    transmittalStatuses={isWgt5}
                     theme={theme}
                     data={cc.data as ChartDatum[]}
                     categoryField={String(cc.category_field ?? "status")}
@@ -1573,7 +1567,6 @@ export function WidgetRenderer({
         body = (
           <div>
             <DonutChart
-              transmittalStatuses={widget.widget_id === "WGT-005"}
               theme={theme}
               data={Array.isArray(c.data) ? (c.data as ChartDatum[]) : []}
               categoryField={String(c.category_field ?? "status")}
@@ -1606,7 +1599,6 @@ export function WidgetRenderer({
                     {String(comp.title ?? "")}
                   </p>
                   <DonutChart
-                    transmittalStatuses={widget.widget_id === "WGT-005"}
                     height={280}
                     theme={theme}
                     data={cc.data as ChartDatum[]}
