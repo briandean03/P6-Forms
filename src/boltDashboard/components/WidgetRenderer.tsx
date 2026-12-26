@@ -5,7 +5,9 @@ import { repeatsAcrossFloors } from '../utils/repeatingFloors';
 import { MajorExceptionsPanel } from "./MajorExceptionsPanel";
 import { EngineeringSubmissionsSummary } from "./EngineeringSubmissionsSummary";
 import { HierarchicalTable } from './HierarchicalTable';
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { PhotoDescriptions, photoStorageUrl } from "@/lib/photoDescriptions";
+import { reportPhotoCaption } from "@/lib/a3ReportPresentation";
 import { AlertTriangle } from "lucide-react";
 import { WidgetAst, WidgetRow } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
@@ -2241,6 +2243,7 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
 function PhotoGallery({ theme, c }: { theme: ThemeTokens; c: Rec }) {
   const photos = Array.isArray(c.photos) ? (c.photos as Rec[]) : [];
   const empty = (c.empty_state ?? {}) as Rec;
+  const descriptions = useContext(PhotoDescriptions);
 
   if (!photos.length) {
     return (
@@ -2269,21 +2272,30 @@ function PhotoGallery({ theme, c }: { theme: ThemeTokens; c: Rec }) {
         </p>
       )}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-        {photos.map((p, i) => (
-          <figure key={String(p.record_identifier ?? i)} className="flex flex-col gap-1.5">
-            <img
-              src={String(p.photo_url ?? "")}
-              alt={String(p.filename ?? `Site photo ${i + 1}`)}
-              loading="lazy"
-              className="w-full h-28 object-cover"
-              style={{ borderRadius: radius(theme, "radius_sm"), background: theme.colors.empty_data_bg }}
-            />
-            <figcaption className="text-[10px]" style={{ color: theme.colors.muted_text }}>
-              {formatCellValue(p.photo_date, "date")}
-              {p.location_or_area ? ` · ${String(p.location_or_area)}` : ""}
-            </figcaption>
-          </figure>
-        ))}
+        {photos.map((p, i) => {
+          // The upload form's current description wins over the report's stored copy.
+          const stored = reportPhotoCaption(p);
+          const caption = descriptions.get(photoStorageUrl(String(p.photo_url ?? "")))
+            ?? (stored === "Caption unavailable" ? "" : stored);
+          return (
+            <figure key={String(p.record_identifier ?? i)} className="flex flex-col gap-1.5">
+              <img
+                src={String(p.photo_url ?? "")}
+                alt={caption || String(p.filename ?? `Site photo ${i + 1}`)}
+                loading="lazy"
+                className="w-full h-28 object-cover"
+                style={{ borderRadius: radius(theme, "radius_sm"), background: theme.colors.empty_data_bg }}
+              />
+              <figcaption className="text-[10px] break-words" style={{ color: theme.colors.muted_text }}>
+                {caption && (
+                  <span className="block text-[12px] leading-4" style={{ color: theme.colors.text_primary }}>{caption}</span>
+                )}
+                {formatCellValue(p.photo_date, "date")}
+                {p.location_or_area ? ` · ${String(p.location_or_area)}` : ""}
+              </figcaption>
+            </figure>
+          );
+        })}
       </div>
     </div>
   );

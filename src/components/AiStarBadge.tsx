@@ -8,7 +8,7 @@ export const isAiGeneratedDashboardWidget = (widgetId: string | null | undefined
   widgetId != null && AI_GENERATED_DASHBOARD_WIDGETS.has(widgetId)
 
 // Small AI star marking AI-generated content. It prints along with the page.
-export function AiStarBadge({ size = 14, className = '' }: { size?: number; className?: string }) {
+export function AiStarBadge({ size = 28, className = '' }: { size?: number; className?: string }) {
   return (
     <img
       src={`${import.meta.env.BASE_URL}ai-star-badge.svg`}

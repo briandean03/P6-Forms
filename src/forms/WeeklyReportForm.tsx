@@ -1111,7 +1111,7 @@ function SectionCard({ section, onSectionChange }: { section: WeeklyReportSectio
               : ''}
           </p>
         </div>
-        <AiStarBadge size={14} className="mt-1" />
+        <AiStarBadge size={28} />
       </div>
 
       <div className="space-y-4">

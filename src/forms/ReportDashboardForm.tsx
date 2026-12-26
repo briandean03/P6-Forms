@@ -1,3 +1,4 @@
+import { loadPhotoDescriptions, photoStorageUrl } from '@/lib/photoDescriptions'
 import { formatReportNarrative, formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import type { ProjectData, Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
@@ -4500,7 +4501,6 @@ function KpiPerformancePage({ page, pageIdx, pageWidgets }: KpiPageProps) {
 // forcing the entire sheet (including every label) to shrink to screen heights.
 const A3PhotoDescriptions = createContext<ReadonlyMap<string, string>>(new Map())
 const photoFileUrl = (photo: Record<string, unknown>) => String(photo.photo_url ?? photo.image_url ?? photo.imageurl ?? '')
-const photoStorageUrl = (url: string) => url.split(/[?#]/, 1)[0]
 
 const A3SelectionsContext = createContext<{ kpis: string[] | null; trades: string[] | null; tradeNames?: ReadonlyMap<string, string> }>({ kpis: null, trades: null })
 
@@ -5681,19 +5681,9 @@ function DashboardSkeleton() {
   )
 }
 
-async function loadA3PhotoDescriptions(schemaName: string, widgets: DashboardWidget[], signal: AbortSignal) {
+function loadA3PhotoDescriptions(schemaName: string, widgets: DashboardWidget[], signal: AbortSignal) {
   const content = widgetContent(widgets.find(widget => widget.widget_id === 'WGT-044'))
-  const photos = contentRows(content, 'photos', 'images', 'items')
-  const urls = [...new Set(photos.map(photo => photoStorageUrl(photoFileUrl(photo))).filter(url => /^https?:\/\//i.test(url)))]
-  const descriptions = new Map<string, string>()
-  if (!urls.length) return descriptions
-  const { data } = await schemaClient(schemaName).from('p6forms_photoupload')
-    .select('imageurl, description').in('imageurl', urls)
-    .returns<{ imageurl: string; description: string | null }[]>().abortSignal(signal)
-  for (const photo of data ?? []) {
-    if (photo.imageurl && photo.description?.trim()) descriptions.set(photo.imageurl, photo.description.trim())
-  }
-  return descriptions
+  return loadPhotoDescriptions(schemaName, contentRows(content, 'photos', 'images', 'items').map(photoFileUrl), signal)
 }
 
 async function readA3ContractValue(schemaName: string, projectTextId: string, signal: AbortSignal) {

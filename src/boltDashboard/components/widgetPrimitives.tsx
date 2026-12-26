@@ -43,8 +43,8 @@ export function WidgetCard({
       }}
       aria-label={title}
     >
-      {aiGenerated && <AiStarBadge size={14} className="absolute right-3 top-3" />}
-      <header className={`${compact ? "mb-2" : "mb-4"} flex gap-1.5 ${eyebrow ? "flex-col" : "items-start justify-between"}${aiGenerated ? " pr-5" : ""}`}>
+      {aiGenerated && <AiStarBadge size={28} className="absolute right-3 top-3" />}
+      <header className={`${compact ? "mb-2" : "mb-4"} flex gap-1.5 ${eyebrow ? "flex-col" : "items-start justify-between"}${aiGenerated ? " pr-8" : ""}`}>
         {eyebrow && (
           <span className="no-print text-[11px] font-medium leading-4" style={{ color: theme.colors.muted_text }}>
             {eyebrow}

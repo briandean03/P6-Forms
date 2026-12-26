@@ -1,4 +1,5 @@
 import type { A3ProjectInfo } from "@/forms/ReportDashboardForm";
+import { PhotoDescriptions, loadPhotoDescriptions } from '@/lib/photoDescriptions';
 import { resolveWidgetSpans } from '../utils/widgetLayout';
 import { Appendix } from './Appendix';
 import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense, type ComponentProps } from "react";
@@ -154,6 +155,22 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
     return () => controller.abort();
   }, [source, selectedStructure, retry]);
 
+
+  const [photoDescriptions, setPhotoDescriptions] = useState<ReadonlyMap<string, string>>(() => new Map());
+  useEffect(() => {
+    const controller = new AbortController();
+    setPhotoDescriptions(new Map());
+    const urls = (widgets ?? [])
+      .filter(widget => widget.widget_type === 'photo_gallery' || widget.widget_type === 'progress_photo_gallery')
+      .flatMap(widget => {
+        const photos = widget.widget_ast.content?.photos;
+        return Array.isArray(photos) ? photos.map(photo => String((photo as { photo_url?: unknown }).photo_url ?? '')) : [];
+      });
+    void loadPhotoDescriptions(schemaName, urls, controller.signal).then(result => {
+      if (!controller.signal.aborted) setPhotoDescriptions(result);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [schemaName, widgets]);
 
   const theme = useMemo(() => buildTheme(design ?? FALLBACK_DESIGN), [design]);
 
@@ -382,6 +399,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
             )}
 
             {/* All sections stacked for continuous scrolling */}
+            <PhotoDescriptions.Provider value={photoDescriptions}>
             {pages.map((p, i) => {
               const pageWidgets = widgets && !widgetsLoading ? (widgetsByPage[p.page_id] ?? []) : [];
               const spans = resolveWidgetSpans(pageWidgets, p.widgets ?? []);
@@ -423,6 +441,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
                 </section>
               );
             })}
+            </PhotoDescriptions.Provider>
 
           </div>
         </div>
