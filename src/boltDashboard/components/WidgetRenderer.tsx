@@ -2061,7 +2061,12 @@ export function WidgetRenderer({
     }
 
     case "hierarchical_table":
-      body = <HierarchicalTable theme={theme} c={c} />;
+      body = <>
+        <HierarchicalTable theme={theme} c={c} />
+        {typeof c.footnote === "string" && (
+          <p className="mt-2 text-[11px] leading-4" style={{ color: theme.colors.muted_text }}>{c.footnote}</p>
+        )}
+      </>;
       break;
 
     default:

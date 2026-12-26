@@ -1,6 +1,7 @@
 import type { A3ProjectInfo } from "@/forms/ReportDashboardForm";
 import { PhotoDescriptions, loadPhotoDescriptions } from '@/lib/photoDescriptions';
 import { resolveWidgetSpans } from '../utils/widgetLayout';
+import { applyProgressVarianceHierarchy } from '../utils/progressVariance';
 import { Appendix } from './Appendix';
 import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense, type ComponentProps } from "react";
 import { CheckCircle2, ChevronDown, Loader2, Printer, AlertTriangle, RefreshCw } from "lucide-react";
@@ -95,6 +96,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
   const [designError, setDesignError] = useState<LoadError | null>(null);
   const [widgets, setWidgets] = useState<WidgetRow[] | null>(null);
   const [activityDetails, setActivityDetails] = useState<ReadonlyMap<string, ActivityDetails>>(() => new Map());
+  const [varianceTradeNames, setVarianceTradeNames] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [widgetsLoading, setWidgetsLoading] = useState(false);
   const [widgetsError, setWidgetsError] = useState<LoadError | null>(null);
   const [activeSection, setActiveSection] = useState(0);
@@ -130,6 +132,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
     const { signal } = controller;
     setWidgetsLoading(true);
     setActivityDetails(new Map());
+    setVarianceTradeNames(new Map());
     setWidgets(null);
     setStructure(null);
     setWidgetsError(null);
@@ -141,6 +144,9 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
       setWidgets(result.widgets);
       setWidgetsError(result.warning ? { message: result.warning, status: 0 } : null);
       setActiveSection(0);
+      void source.loadVarianceTradeNames(result.widgets, signal).then(names => {
+        if (!signal.aborted && names.size) setVarianceTradeNames(names);
+      }).catch(() => { /* The hierarchy can render without the reference data. */ });
       // Activity metadata is optional for initial rendering and may need many requests.
       void source.loadActivityDetails(result.widgets, signal).then(({ details, warning }) => {
         if (signal.aborted) return;
@@ -211,7 +217,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
     const map: Record<string, WidgetRow[]> = {};
     for (const w of widgets ?? []) {
       if (ONLINE_HIDDEN_WIDGETS.has(w.widget_id)) continue;
-      (map[w.page_id] ??= []).push(applyActivityDetails(w, activityDetails));
+      (map[w.page_id] ??= []).push(applyProgressVarianceHierarchy(applyActivityDetails(w, activityDetails), varianceTradeNames));
     }
     for (const pageWidgets of Object.values(map)) {
       pageWidgets.sort((a, b) => a.widget_order - b.widget_order);
@@ -223,7 +229,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
       }
     }
     return map;
-  }, [widgets, activityDetails]);
+  }, [widgets, activityDetails, varianceTradeNames]);
 
 
   if (designError) {

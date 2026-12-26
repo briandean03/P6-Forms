@@ -104,6 +104,7 @@ export interface WidgetAst {
 }
 
 import { schemaClient } from '@/lib/supabase';
+import { isProgressVariance, varianceTradeCodes } from '../utils/progressVariance';
 
 function decode<T>(raw: unknown, fallback: T): T {
   try {
@@ -117,7 +118,7 @@ export type ActivityDetails = { dgt_activityid: string; dgt_floorlevel: string |
 
 function activityRows(widget: WidgetRow): Record<string, unknown>[] {
   const { rows } = widget.widget_ast.content ?? {};
-  return (widget.widget_id === 'WGT-018' || widget.widget_id === 'WGT-020') && Array.isArray(rows) ? rows : [];
+  return (widget.widget_id === 'WGT-018' || widget.widget_id === 'WGT-020') && !isProgressVariance(widget) && Array.isArray(rows) ? rows : [];
 }
 
 function activityIds(widgetId: string, row: Record<string, unknown>): string[] {
@@ -224,6 +225,34 @@ export function createDashboardSource(schema: string, project: string) {
       const duplicate = ids.filter((id, index) => ids.indexOf(id) !== index);
       const warning = [orphaned.length ? `Widgets without a matching section: ${orphaned.join(', ')}` : '', !structure.structure_plan.pages.length ? 'No dashboard sections are defined.' : '', !widgets.length ? 'No widgets are available for this update.' : '', missing.length ? `Missing widgets: ${missing.join(', ')}` : '', duplicate.length ? `Duplicate widgets: ${[...new Set(duplicate)].join(', ')}` : ''].filter(Boolean).join(' ');
       return { structure, design: normalizedDesign, widgets, warning };
+    },
+    async loadVarianceTradeNames(widgets: WidgetRow[], signal: AbortSignal) {
+      const codes = varianceTradeCodes(widgets);
+      const names = new Map<string, string>();
+      if (!codes.length) return names;
+
+      const table = 'dbp6_0015_trades';
+      if (schema !== 'public') {
+        const { data } = await db.from(table).select('trade_code,trade_name').in('trade_code', codes)
+          .abortSignal(signal);
+        for (const row of (data ?? []) as Array<{ trade_code: string | null; trade_name: string | null }>) {
+          const code = row.trade_code?.trim().toUpperCase();
+          const name = row.trade_name?.trim();
+          if (code && name && code !== name.toUpperCase()) names.set(code, name);
+        }
+      }
+      const missing = codes.filter(code => !names.has(code));
+      if (missing.length && !signal.aborted) {
+        const { data } = await schemaClient('public').from(table).select('dgt_tradecode,dgt_tradename')
+          .in('dgt_tradecode', missing).abortSignal(signal)
+          .returns<Array<{ dgt_tradecode: string | null; dgt_tradename: string | null }>>();
+        for (const row of data ?? []) {
+          const code = row.dgt_tradecode?.trim().toUpperCase();
+          const name = row.dgt_tradename?.trim();
+          if (code && name && code !== name.toUpperCase()) names.set(code, name);
+        }
+      }
+      return names;
     },
     async loadActivityDetails(widgets: WidgetRow[], signal: AbortSignal) {
       const ids = [...new Set(widgets.flatMap(widget => activityRows(widget)

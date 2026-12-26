@@ -3,6 +3,17 @@ import type { ThemeTokens } from '../theme/designTheme'
 import { formatCellValue } from './widgetPrimitives'
 
 type Row = Record<string, unknown>
+
+function formatHierarchyValue(value: unknown, column: { data_type?: string; decimal_places?: number; null_label?: string }) {
+  if (value === null && column.null_label) return column.null_label
+  if (column.decimal_places != null && (typeof value === 'number' || (typeof value === 'string' && value.trim()))) {
+    const number = Number(value)
+    const digits = column.decimal_places
+    if (Number.isFinite(number)) return number.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  }
+  return formatCellValue(value, column.data_type)
+}
+
 export function HierarchicalTable({ theme, c }: { theme: ThemeTokens; c: Record<string, unknown> }) {
   const rows = useMemo(() => {
     const source = c.rows ?? c.data ?? c.items
@@ -44,7 +55,13 @@ export function HierarchicalTable({ theme, c }: { theme: ThemeTokens; c: Record<
   const columns = (Array.isArray(c.columns) && c.columns.length ? c.columns : Object.keys(rows[0] ?? {}).filter(key => ![idField, parentField, levelField, expandField].includes(key))).map(column => {
     if (typeof column === 'string') return { key: column, label: column, alignment: 'left', data_type: undefined }
     const col = column as Row
-    return { key: String(col.key), label: String(col.label ?? col.key), alignment: col.alignment, data_type: typeof col.data_type === 'string' ? col.data_type : undefined }
+    const digits = col.decimal_places
+    return {
+      key: String(col.key), label: String(col.label ?? col.key), alignment: col.alignment,
+      data_type: typeof col.data_type === 'string' ? col.data_type : undefined,
+      decimal_places: typeof digits === 'number' && Number.isInteger(digits) && digits >= 0 && digits <= 20 ? digits : undefined,
+      null_label: typeof col.null_label === 'string' ? col.null_label : undefined,
+    }
   })
   if (!rows.length) return <p className="text-sm p-3">No hierarchy data available.</p>
   return <div className="print-collapse overflow-auto" style={{ maxHeight: 420 }}>
@@ -57,7 +74,7 @@ export function HierarchicalTable({ theme, c }: { theme: ThemeTokens; c: Record<
           {columns.map((col, index) => <td key={col.key} className="px-3 py-2 whitespace-nowrap" style={{ textAlign: col.alignment === 'right' ? 'right' : 'left', color: theme.colors.text_primary, fontWeight: levelOf(row) === 0 ? 700 : 400 }}>
             <span className="inline-flex items-center gap-1" style={{ paddingLeft: index === 0 ? levelOf(row) * 16 : 0 }}>
               {index === 0 && expandable && <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(row[col.key] ?? id)}`} className="no-print p-1 rounded hover:bg-gray-100" onClick={() => setOverrides(previous => ({ ...previous, [id]: !open }))}>{open ? '▾' : '▸'}</button>}
-              <span>{formatCellValue(row[col.key], col.data_type)}</span>
+              <span>{formatHierarchyValue(row[col.key], col)}</span>
             </span>
           </td>)}
         </tr>
