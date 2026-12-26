@@ -840,6 +840,20 @@ export function ResourceComparisonBarChart({
   );
 }
 
+const TRANSMITTAL_BASE_RING = "rgba(120, 122, 138, 0.22)";
+
+function transmittalStatusColor(theme: ThemeTokens, label: string): string | undefined {
+  switch (label.trim().toUpperCase()) {
+    case "A": return "#E07B39";
+    case "B": return theme.colors.success ?? "#359D78";
+    case "C": return theme.colors.semantic_warning ?? theme.colors.warning ?? "#D99A39";
+    case "D": return theme.colors.semantic_overdue ?? theme.colors.critical ?? "#DB694F";
+    case "UR": return theme.colors.semantic_neutral ?? theme.colors.chart_neutral ?? "#8A8C98";
+    case "NOT SUBMITTED":
+    case "NOT_SUBMITTED": return TRANSMITTAL_BASE_RING;
+  }
+}
+
 export function DonutChart({
   theme,
   data,
@@ -849,6 +863,7 @@ export function DonutChart({
   height = 150,
   percentageBase,
   percentagePrecision = 0,
+  transmittalStatuses = false,
 }: {
   theme: ThemeTokens;
   data: ChartDatum[];
@@ -858,6 +873,7 @@ export function DonutChart({
   height?: number;
   percentageBase?: number;
   percentagePrecision?: number;
+  transmittalStatuses?: boolean;
 }) {
   const total = percentageBase ?? data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const palette = [
@@ -877,11 +893,13 @@ export function DonutChart({
   const arcs = data.map((d, i) => {
     const v = typeof d[valueField] === "number" ? (d[valueField] as number) : 0;
     const frac = total > 0 ? v / total : 0;
+    const label = String(d[categoryField] ?? "");
+    const statusColor = transmittalStatuses ? transmittalStatusColor(theme, String(d.status_code ?? label)) : undefined;
     const arc = {
-      color: palette[i % palette.length],
+      color: statusColor ?? palette[i % palette.length],
       dash: `${frac * C} ${C - frac * C}`,
       offset: -acc * C,
-      label: String(d[categoryField] ?? ""),
+      label,
       value: v,
       frac,
     };
@@ -893,7 +911,7 @@ export function DonutChart({
     <div className="flex items-center gap-5 flex-wrap" style={{ minHeight: height }}>
       <svg viewBox="0 0 160 160" style={{ width: height, height }} className="shrink-0">
         {percentageBase !== undefined && (
-          <circle cx="80" cy="80" r={R} fill="none" stroke={theme.colors.chart_gridline ?? "#ECEAF6"} strokeWidth="20" />
+          <circle cx="80" cy="80" r={R} fill="none" stroke={transmittalStatuses ? TRANSMITTAL_BASE_RING : theme.colors.chart_gridline ?? "#ECEAF6"} strokeWidth="20" />
         )}
         <g transform="rotate(-90 80 80)">
           {arcs.map((a, i) => (
@@ -962,25 +980,13 @@ export function TransmittalDonutChart({
   const totalTransmittals = typeof centerMetric?.value === "number" ? centerMetric.value : submitted;
 
   // Outer base ring: the full transmittal total, semi-transparent gray.
-  const baseRing = "rgba(120, 122, 138, 0.22)";
+  const baseRing = TRANSMITTAL_BASE_RING;
   // Inner approved ring: single light transparent purple.
   const innerRing = theme.colors.planned ?? "#5741DF";
-  // Status A reads orange, B green; C/D/UR keep their semantic palette.
-  const statusColor = (label: string): string => {
-    const semantic: Record<string, string> = {
-      A: "#E07B39",
-      B: theme.colors.success ?? "#359D78",
-      C: theme.colors.semantic_warning ?? theme.colors.warning ?? "#D99A39",
-      D: theme.colors.semantic_overdue ?? theme.colors.critical ?? "#DB694F",
-      UR: theme.colors.semantic_neutral ?? theme.colors.chart_neutral ?? "#8A8C98",
-    };
-    const key = label.trim().toUpperCase();
-    return semantic[key] ?? semanticColor(theme, undefined);
-  };
   const cats = data.map((d) => ({
     label: String(d[categoryField] ?? ""),
     value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
-    color: statusColor(String(d[categoryField] ?? "")),
+    color: transmittalStatusColor(theme, String(d[categoryField] ?? "")) ?? semanticColor(theme, undefined),
   }));
 
   const R = 70;
