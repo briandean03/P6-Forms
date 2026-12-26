@@ -840,6 +840,17 @@ export function ResourceComparisonBarChart({
   );
 }
 
+// The first five colors of the overall engineering donut represent A/B/C/D/UR.
+function donutStatusPalette(theme: ThemeTokens) {
+  return [
+    theme.colors.semantic_on_track ?? theme.colors.success,
+    theme.colors.semantic_overdue ?? theme.colors.critical,
+    theme.colors.semantic_warning ?? theme.colors.warning,
+    theme.colors.semantic_planned ?? theme.colors.primary,
+    theme.colors.chart_neutral,
+  ];
+}
+
 export function DonutChart({
   theme,
   data,
@@ -861,11 +872,7 @@ export function DonutChart({
 }) {
   const total = percentageBase ?? data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const palette = [
-    theme.colors.semantic_on_track ?? theme.colors.success,
-    theme.colors.semantic_overdue ?? theme.colors.critical,
-    theme.colors.semantic_warning ?? theme.colors.warning,
-    theme.colors.semantic_planned ?? theme.colors.primary,
-    theme.colors.chart_neutral,
+    ...donutStatusPalette(theme),
     theme.colors.scenario_alt_1 ?? theme.colors.primary_light ?? theme.colors.mint,
     theme.colors.scenario_alt_2 ?? theme.colors.chart_highlight ?? theme.colors.muted_text,
     theme.colors.scenario_alt_3 ?? theme.colors.border_strong,
@@ -937,9 +944,8 @@ export function DonutChart({
   );
 }
 
-// WGT-022/023/024 — a full gray circle stands for all transmittals; the
-// category arcs (A/B/C/D/UR) stack over it, so the remaining gray is the
-// not-yet-submitted share. B and D colors are swapped per spec.
+// WGT-022/023/024 share the colors of the overall engineering donut.
+// Status arcs stack over the total ring, leaving the not-yet-submitted share.
 export function TransmittalDonutChart({
   theme,
   data,
@@ -961,27 +967,20 @@ export function TransmittalDonutChart({
   const submitted = data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const totalTransmittals = typeof centerMetric?.value === "number" ? centerMetric.value : submitted;
 
-  // Outer base ring: the full transmittal total, semi-transparent gray.
-  const baseRing = "rgba(120, 122, 138, 0.22)";
-  // Inner approved ring: single light transparent purple.
+  const baseRing = theme.colors.chart_gridline ?? "#ECEAF6";
   const innerRing = theme.colors.planned ?? "#5741DF";
-  // Status A reads orange, B green; C/D/UR keep their semantic palette.
-  const statusColor = (label: string): string => {
-    const semantic: Record<string, string> = {
-      A: "#E07B39",
-      B: theme.colors.success ?? "#359D78",
-      C: theme.colors.semantic_warning ?? theme.colors.warning ?? "#D99A39",
-      D: theme.colors.semantic_overdue ?? theme.colors.critical ?? "#DB694F",
-      UR: theme.colors.semantic_neutral ?? theme.colors.chart_neutral ?? "#8A8C98",
+  const palette = donutStatusPalette(theme);
+  const statusColors = new Map(["A", "B", "C", "D", "UR"].map((status, index) =>
+    [status, palette[index]] as const));
+  const cats = data.map((d) => {
+    const label = String(d[categoryField] ?? "");
+    const code = String(d.status_code ?? label).trim().toUpperCase();
+    return {
+      label,
+      value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
+      color: statusColors.get(code) ?? semanticColor(theme, undefined),
     };
-    const key = label.trim().toUpperCase();
-    return semantic[key] ?? semanticColor(theme, undefined);
-  };
-  const cats = data.map((d) => ({
-    label: String(d[categoryField] ?? ""),
-    value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
-    color: statusColor(String(d[categoryField] ?? "")),
-  }));
+  });
 
   const R = 70;
   const C = 2 * Math.PI * R;
