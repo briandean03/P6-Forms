@@ -5,6 +5,14 @@ type Row = Record<string, unknown>
 
 const VARIANCE_ROLE = 'progress_variance_contribution'
 const LABEL_COLUMNS = new Set(['hierarchy_label', 'phase_code', 'phase_name', 'trade_code', 'trade_name', 'contributor', 'contributor_code'])
+const VARIANCE_FIELDS = ['behind_plan_contribution_pp', 'ahead_of_plan_offset_pp', 'net_contribution_pp']
+
+function hasZeroVariance(row: Row) {
+  return VARIANCE_FIELDS.every(field => {
+    const value = row[field]
+    return value === 0 || (typeof value === 'string' && value.trim() !== '' && Number(value) === 0)
+  })
+}
 
 function asRows(value: unknown): Row[] {
   return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : []
@@ -40,7 +48,7 @@ export function isProgressVariance(widget: WidgetRow) {
 
 export function varianceTradeCodes(widgets: WidgetRow[]) {
   return [...new Set(widgets.filter(isProgressVariance).flatMap(widget => sourceRows(widget.widget_ast.content)
-    .filter(row => row.row_type === 'trade_contributor' && !nameFor(tradeCode(row), row.trade_name, row.trade_label))
+    .filter(row => row.row_type === 'trade_contributor' && !hasZeroVariance(row) && !nameFor(tradeCode(row), row.trade_name, row.trade_label))
     .map(tradeCode).filter(Boolean)))].sort()
 }
 
@@ -66,16 +74,20 @@ export function progressVarianceHierarchy(ast: WidgetAst, tradeNames: ReadonlyMa
     ahead_of_plan_offset_pp: summary.gross_ahead_of_plan_pp,
     net_contribution_pp: summary.net_variance_pp,
   }
+  const hasVisibleRows = rows.some(row => !hasZeroVariance(row))
   const showTotal = options.show_net_project_total !== false && Object.values(totals).some(value => value != null)
+    && (hasVisibleRows || !hasZeroVariance(totals))
   const hierarchy: Row[] = showTotal ? [{
     ...totals, row_type: 'project_total', row_id: totalId, parent_id: null,
-    hierarchy_label: 'Project total', hierarchy_level: 0, is_expandable: true,
+    hierarchy_label: 'Project total', hierarchy_level: 0, is_expandable: hasVisibleRows,
   }] : []
   const phaseLevel = showTotal ? 1 : 0
   for (const { phase_code: code } of orderReportPhases([...groups.keys()].map(phase_code => ({ phase_code })))) {
-    const { phase, trades } = groups.get(code)!
+    const { phase, trades: phaseTrades } = groups.get(code)!
+    const trades = phaseTrades.filter(trade => !hasZeroVariance(trade))
+    if (!trades.length && (!phase || hasZeroVariance(phase))) continue
     const id = `phase:${code}`
-    const phaseName = nameFor(code, phase?.phase_name, phase?.phase_label, trades[0]?.phase_name, trades[0]?.phase_label)
+    const phaseName = nameFor(code, phase?.phase_name, phase?.phase_label, phaseTrades[0]?.phase_name, phaseTrades[0]?.phase_label)
       ?? REPORT_PHASE_NAMES[code] ?? ({ ML: 'Milestones', UNASSIGNED: 'Unassigned' } as Record<string, string>)[code]
       ?? 'Phase name unavailable'
     hierarchy.push({

@@ -484,8 +484,12 @@ test('Progress variance expands from phase names to trade names across reporting
           rows: [
             { row_type: 'trade_contributor', phase_code: 'CN', trade_code: 'PL', net_contribution_pp: -1.23456, recovery_feasibility: null },
             { row_type: 'phase_subtotal', phase_code: 'CN', net_contribution_pp: -1.23456 },
+            { row_type: 'phase_subtotal', phase_code: 'HO', behind_plan_contribution_pp: 0, ahead_of_plan_offset_pp: 0, net_contribution_pp: 0, activity_count: 47 },
+            { row_type: 'trade_contributor', phase_code: 'HO', trade_code: 'ZZ', behind_plan_contribution_pp: 0, ahead_of_plan_offset_pp: 0, net_contribution_pp: 0 },
+            { row_type: 'phase_subtotal', phase_code: 'EN', behind_plan_contribution_pp: 0, ahead_of_plan_offset_pp: 0, net_contribution_pp: 0 },
             { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'EL', net_contribution_pp: 0, recovery_feasibility: null },
-            { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'FP', trade_name: 'Fire Protection Works', net_contribution_pp: 0 },
+            { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'FP', trade_name: 'Fire Protection Works', behind_plan_contribution_pp: 1, ahead_of_plan_offset_pp: 1, net_contribution_pp: 0 },
+            { row_type: 'trade_contributor', phase_code: 'EN', trade_code: 'ZZ', trade_name: 'Zero variance trade', behind_plan_contribution_pp: '0.0000', ahead_of_plan_offset_pp: 0, net_contribution_pp: 0 },
           ],
         },
       } : {
@@ -501,6 +505,7 @@ test('Progress variance expands from phase names to trade names across reporting
   await page.goto(url)
   const variance = page.getByRole('region', { name: varianceTitle, exact: true })
   await expect(variance.getByText('Project total', { exact: true })).toBeVisible()
+  await expect(variance.getByText('Handover', { exact: true })).toHaveCount(0)
   await expect(variance.getByRole('cell', { name: 'CN', exact: true })).toHaveCount(0)
   await expect(variance.getByText('Plumbing Works', { exact: true })).toBeHidden()
   await variance.getByRole('button', { name: 'Expand Construction', exact: true }).click()
@@ -513,6 +518,7 @@ test('Progress variance expands from phase names to trade names across reporting
   await variance.getByRole('button', { name: 'Expand Engineering', exact: true }).click()
   await expect(variance.getByText('Electrical Works', { exact: true })).toBeVisible()
   await expect(variance.getByText('Fire Protection Works', { exact: true })).toBeVisible()
+  await expect(variance.getByText('Zero variance trade', { exact: true })).toHaveCount(0)
   expect(tradeLookups).toEqual(['other_project', 'public'])
 
   await page.getByLabel('Select reporting week').selectOption('s55')
