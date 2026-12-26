@@ -1,4 +1,4 @@
-import { orderReportPhases } from '@/lib/reportPhases';
+import { REPORT_PHASE_NAMES, orderReportPhases } from '@/lib/reportPhases';
 import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
 import { preferredWidgetSpan, widgetSpanClass } from '../utils/widgetLayout';
 import { repeatsAcrossFloors } from '../utils/repeatingFloors';
@@ -30,6 +30,45 @@ import { PositionWidget, SubmissionsKpiPanel } from "@/boltDashboard/components/
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Rec = Record<string, any>;
+
+const TRANSMITTAL_TYPE_NAMES: Readonly<Record<string, string>> = {
+  PRQ: "Prequalification", DWG: "Shop Drawings", MAT: "Material Submittals",
+  MST: "Method Statements", UNASSIGNED: "Unassigned", TOTAL: "Total",
+};
+
+function nonemptyText(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function engineeringTypeNames(rows: ChartDatum[]): ChartDatum[] {
+  return rows.map(row => {
+    const code = nonemptyText(row.type_code);
+    return code ? { ...row, type_name: nonemptyText(row.type_name) ?? TRANSMITTAL_TYPE_NAMES[code.toUpperCase()] ?? code } : row;
+  });
+}
+
+function phaseTableRows(rows: ChartDatum[], column: TableColumn): ChartDatum[] {
+  return orderReportPhases(rows).map(row => {
+    const code = nonemptyText(row.phase_code);
+    const name = [row.phase_name, row.phase_label, row[column.key], row.phase].map(nonemptyText)
+      .find(value => value && value.toUpperCase() !== code?.toUpperCase());
+    return { ...row, [column.key]: name ?? (code && REPORT_PHASE_NAMES[code.toUpperCase()]) ?? code };
+  });
+}
+
+function safetyCardSections(content: Rec): { title?: string; cards: Rec[] }[] {
+  if (Array.isArray(content.sections) && content.sections.some(section => Array.isArray(section.cards) && section.cards.length)) {
+    return content.sections;
+  }
+  const groups = new Map<string | undefined, Rec[]>();
+  for (const card of Array.isArray(content.cards) ? content.cards as Rec[] : []) {
+    const title = nonemptyText(card.row_label);
+    const cards = groups.get(title) ?? [];
+    cards.push(card);
+    groups.set(title, cards);
+  }
+  return Array.from(groups, ([title, cards]) => ({ title, cards }));
+}
 
 function contentOf(ast: WidgetAst): Rec {
   return (ast.content ?? {}) as Rec;
@@ -370,12 +409,6 @@ export function WidgetRenderer({
     const w25Rows = Array.isArray(wgt25?.widget_ast.content?.rows)
       ? (wgt25.widget_ast.content.rows as Rec[])
       : [];
-    const typeLabels: Record<string, string> = {
-      PRQ: "Prequalification",
-      DWG: "Shop Drawings",
-      MAT: "Material Submittals",
-      MST: "Method Statements",
-    };
     const typeOrder = ["PRQ", "DWG", "MAT", "MST"];
     const typeRows = w25Rows.filter((r) => r.row_type === "transmittal_type");
     const tableRows = typeOrder
@@ -387,7 +420,7 @@ export function WidgetRenderer({
           (acc, s) => acc + (typeof r[s] === "number" ? (r[s] as number) : 0),
           0,
         );
-        return { code, label: typeLabels[code] ?? code, total, submitted, balance: Math.max(0, total - submitted) };
+        return { code, label: TRANSMITTAL_TYPE_NAMES[code], total, submitted, balance: Math.max(0, total - submitted) };
       })
       .filter((r): r is { code: string; label: string; total: number; submitted: number; balance: number } => r !== null);
     return (
@@ -586,7 +619,13 @@ export function WidgetRenderer({
             <h3 className="mb-2 text-[12px] font-semibold" style={{ color: theme.colors.text_secondary }}>
               {String(tableContent.title ?? "Engineering Status Counts by Discipline")}
             </h3>
-            <DataTable theme={theme} columns={tableColumns} rows={rowsOf(tableContent)} totals={tableContent.totals_row} maxHeight={420} />
+            <DataTable
+              theme={theme}
+              columns={tableColumns}
+              rows={engineeringTypeNames(rowsOf(tableContent))}
+              totals={tableContent.totals_row ? engineeringTypeNames([tableContent.totals_row])[0] : null}
+              maxHeight={420}
+            />
           </section>
         )}
       </div>
@@ -1233,34 +1272,44 @@ export function WidgetRenderer({
         );
         const fmtNum = (v: unknown) =>
           typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : formatReportValue(v ?? "—");
-        if (widget.widget_id === "WGT-046" && Array.isArray(c.sections)) {
+        if (widget.widget_id === "WGT-046" && (Array.isArray(c.sections) || Array.isArray(c.cards))) {
+          const sections = safetyCardSections(c);
+          const note = nonemptyText(c.footnote) ?? nonemptyText(c.note);
           body = (
             <div className="flex flex-col gap-4">
-              {(c.sections as Rec[]).map((section, si) => (
-                <div key={String(section.section_id ?? si)}>
+              {sections.map((section, si) => (
+                <div key={si}>
                   {section.title ? (
                     <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: theme.colors.text_secondary }}>
                       {String(section.title)}
                     </p>
                   ) : null}
                   <div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-3">
-                    {(Array.isArray(section.cards) ? (section.cards as Rec[]) : []).map((card, ci) =>
-                      statTile(
-                        String(card.label ?? ""),
-                        formatReportValue(card.value_display ?? fmtNum(card.value)),
-                        String(card.unit ?? ""),
-                        Array.isArray(card.supporting_metrics) && card.supporting_metrics.length
-                          ? `ITD ${formatReportValue(card.supporting_metrics[0].value_display ?? fmtNum(card.supporting_metrics[0].value))}`
-                          : null,
-                        ci,
-                      ),
-                    )}
+                    {(Array.isArray(section.cards) ? section.cards : []).map((card, ci) => {
+                      const primary = card.primary_metric;
+                      const comparison = card.comparison_metric;
+                      const legacyComparison = Array.isArray(card.supporting_metrics) ? card.supporting_metrics[0] : undefined;
+                      const basis = primary?.basis ?? c.primary_basis_label;
+                      const primaryValue = primary?.display_value ?? primary?.value ?? card.value_display ?? card.display_value ?? card.value;
+                      const comparisonText = comparison
+                        ? `${comparison.basis ?? c.secondary_basis_label ?? "Since inception"} ${fmtNum(comparison.display_value ?? comparison.value)}`
+                        : legacyComparison ? `ITD ${fmtNum(legacyComparison.value_display ?? legacyComparison.value)}` : null;
+                      return statTile(
+                        String(card.label ?? ""), fmtNum(primaryValue), String(primary?.unit ?? card.unit ?? ""),
+                        [basis, comparisonText].filter(Boolean).join(" · ") || null, ci,
+                      );
+                    })}
                   </div>
                 </div>
               ))}
-              {typeof c.footnote === "string" && (
+              {sections.length === 0 && (
+                <p className="text-[13px]" style={{ color: theme.colors.muted_text }}>
+                  {nonemptyText(c.empty_state?.message) ?? "Safety indicators are unavailable for this update."}
+                </p>
+              )}
+              {note && (
                 <p className="text-[10px] leading-4" style={{ color: theme.colors.muted_text }}>
-                  {c.footnote}
+                  {note}
                 </p>
               )}
             </div>
@@ -1291,46 +1340,6 @@ export function WidgetRenderer({
           );
           break;
         }
-      }
-      // WGT-046 (Safety Performance Indicators) nests its cards inside
-      // sections[] with titles; render each section as its own KPI grid.
-      if (widget.widget_id === "WGT-046" && Array.isArray(c.sections)) {
-        body = (
-          <div>
-            {(c.sections as Rec[]).map((section, si) => (
-              <div key={String(section.section_id ?? si)} className={si > 0 ? "mt-5" : undefined}>
-                {section.title ? (
-                  <p className="mb-2.5 text-[12px] font-semibold uppercase tracking-wide" style={{ color: theme.colors.text_secondary }}>
-                    {String(section.title)}
-                  </p>
-                ) : null}
-                <KpiGrid
-                  theme={theme}
-                  kpis={
-                    (Array.isArray(section.cards) ? (section.cards as Rec[]) : []).map((card) => ({
-                      ...card,
-                      key: card.card_id,
-                      display_value: card.value_display ?? card.display_value,
-                      supporting_text: Array.isArray(card.supporting_metrics)
-                        ? card.supporting_metrics
-                            .map((m: Rec) => `${String(m.label ?? "")}: ${formatReportValue(m.value_display ?? m.value ?? "—")}`)
-                            .join(" · ")
-                        : card.status_label,
-                      status: undefined,
-                    }))
-                  }
-                  widgetId={widget.widget_id}
-                />
-              </div>
-            ))}
-            {typeof c.footnote === "string" && (
-              <p className="mt-3 text-[11px] leading-4" style={{ color: theme.colors.muted_text }}>
-                {c.footnote}
-              </p>
-            )}
-          </div>
-        );
-        break;
       }
       // ASTs ship two shapes: kpis[] (WGT-045, WGT-048, WGT-051) and
       // items[] (WGT-003, WGT-016, WGT-031). Render either.
@@ -2022,16 +2031,27 @@ export function WidgetRenderer({
           || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));
         columns.splice(activityIndex < 0 ? columns.length : activityIndex + 1, 0, ...extraColumns);
       }
-      const tableRows = wgt20Rows ?? rowsOf(c);
+      const sourceRows = wgt20Rows ?? rowsOf(c);
+      const phaseColumn = widget.widget_id === "WGT-013" ? columns.find(col =>
+        /^phase(?:_(?:name|label|code))?$/.test(col.key) || /^phase$/i.test(col.label.trim())) : undefined;
+      const tableRows = phaseColumn ? phaseTableRows(sourceRows, phaseColumn) : sourceRows;
+      const weeklyPlanUnavailable = widget.widget_id === "WGT-041" && sourceRows.length > 0
+        && columns.some(col => col.key === "weekly_planned_quantity")
+        && sourceRows.every(row => row.weekly_planned_quantity == null || row.weekly_planned_quantity === "");
       body = (
         <div>
           {wgt20Toggle}
+          {weeklyPlanUnavailable && (
+            <p className="mb-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
+              Weekly planned quantities are unavailable for this update.
+            </p>
+          )}
           <DataTable
             theme={theme}
             columns={columns}
             blankUnassignedStatus={widget.widget_id === "WGT-030"}
             printMatrix={widget.widget_id === "WGT-020"}
-            rows={widget.widget_id === "WGT-013" ? orderReportPhases(tableRows) : tableRows}
+            rows={tableRows}
             totals={wgt35Totals ?? totals}
             maxHeight={420}
             dataDate={dataDate}
