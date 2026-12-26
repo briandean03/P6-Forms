@@ -111,10 +111,10 @@ export function progressVarianceHierarchy(ast: WidgetAst, tradeNames: ReadonlyMa
   }
 
   const columns = asRows(content.columns).filter(column => !LABEL_COLUMNS.has(String(column.key)))
-    .map(column => {
-      const key = String(column.key)
-      if (key.endsWith('_pp')) return { ...column, alignment: 'right', decimal_places: options.percentage_point_decimals ?? 4 }
-      if (key === 'activity_count') return { ...column, alignment: 'right' }
+    .map(source => {
+      const column = { ...source, alignment: 'center' }
+      const key = String(source.key)
+      if (key.endsWith('_pp')) return { ...column, decimal_places: options.percentage_point_decimals ?? 4 }
       if (key === 'recovery_feasibility') return { ...column, null_label: options.null_recovery_label ?? 'Not Assessed' }
       if (key === 'programme_impact') return { ...column, null_label: options.null_programme_impact_label ?? 'Unverified' }
       return column
