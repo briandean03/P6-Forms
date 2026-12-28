@@ -395,11 +395,21 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(page.locator('.bolt-dashboard')).toHaveCSS('--dt-primary', '#087F5B')
     for (const id of ['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037']) await expect(page.getByRole('region', { name: `Hidden ${id}` })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Hierarchy WGT-025' }).getByText('Drawings 55', { exact: true })).toBeHidden()
+    const wide = page.getByRole('region', { name: 'Wide print table', exact: true })
+    const sticky = await wide.locator('thead').evaluate(head => {
+      const scrollport = head.closest('.print-collapse')!
+      scrollport.scrollTop = 200
+      const result = { offset: head.getBoundingClientRect().top - scrollport.getBoundingClientRect().top, scroll: scrollport.scrollTop }
+      scrollport.scrollTop = 0
+      return result
+    })
+    expect(sticky.scroll).toBeGreaterThan(0)
+    expect(Math.abs(sticky.offset)).toBeLessThan(2)
+    await expect(page.getByRole('region', { name: 'Hierarchy WGT-025' }).locator('thead')).toHaveCSS('position', 'sticky')
     await page.emulateMedia({ media: 'print' })
     await expect(page.getByRole('region', { name: 'Hierarchy WGT-025' }).getByText('Drawings 55', { exact: true })).toBeVisible()
     await expect(page.locator('.bolt-print-context').first()).toContainText('Executive overview 55')
     await expect(page.getByRole('navigation', { name: 'Dashboard sections' })).toBeHidden()
-    const wide = page.getByRole('region', { name: 'Wide print table', exact: true })
     await expect(wide.locator('xpath=..')).toHaveCSS('page', 'online-landscape')
     await expect(page.getByRole('region', { name: 'Hierarchy WGT-025' }).locator('xpath=..')).toHaveCSS('page', 'online-portrait')
     await expect(page.locator('.bolt-dashboard > header')).toBeHidden()

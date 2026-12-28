@@ -6,6 +6,12 @@
 @media screen {
   /* The standalone Bolt layout already supplies its own content gutters. */
   .report-workspace.bolt-report-workspace { padding: 0; }
+
+  .bolt-dashboard .print-widget table > thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
 }
 
 .bolt-dashboard .wgt-051-kpi-grid {
