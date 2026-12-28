@@ -6,7 +6,7 @@ const project = { dgt_dbp6bd00projectdataid: '00000000-0000-0000-0000-0000000000
 const url = `/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`
 const structures = [56, 55].map(week => ({
   is_approved: true, created_at: '2026-11-27T04:00:00Z', id: week, structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week, data_date: week === 56 ? '2026-10-12' : '2026-10-05', dashboard_title: `Construction intelligence week ${week}`, structure_version: '1', design_id: `d${week}`,
-  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-028', 'WGT-029', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047', 'WGT-049', 'WGT-048'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
+  structure_plan: JSON.stringify({ pages: [{ page_id: `overview-${week}`, title: `Executive overview ${week}`, widgets: ['WGT-002', 'WGT-008', 'WGT-NEW', 'WGT-025', 'WGT-027', 'WGT-WIDE', 'WGT-026', 'WGT-009', 'WGT-010', 'WGT-013', 'WGT-014', 'WGT-016', 'WGT-018', 'WGT-038', 'WGT-011', 'WGT-012', 'WGT-036', 'WGT-037', 'WGT-007', 'WGT-021', 'WGT-028', 'WGT-029', 'WGT-030', 'WGT-032', 'WGT-033', 'WGT-020', 'WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047', 'WGT-049', 'WGT-048'].map((id, index) => ({ widget_id: id, display_order: index, grid: { column_span: ['WGT-014', 'WGT-018'].includes(id) ? 3 : 12 } })) }] }),
 }))
 
 for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt dashboard: ${mode}`, async ({ page }, testInfo) => {
@@ -150,7 +150,14 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-014' , widget_type: 'trade_schedule_gantt', widget_title: 'Trade schedule width check', content: {
           time_axis: { start: '2026-01-01', end: '2026-12-31' },
-          data: [{ row_id: 'ST', trade_code: 'ST', trade_label: 'Structural Works', planned_start: '2026-01-01', planned_finish: '2026-12-31' }],
+          data: [
+            { row_id: 'ST', trade_code: 'ST', trade_name: 'Structural Works', trade_label: 'ST', planned_start: '2026-01-01', planned_finish: '2026-12-31' },
+            { row_id: 'unassigned', trade_code: 'UNASSIGNED', planned_start: '2026-01-01', planned_finish: '2026-12-31' },
+          ],
+        } } as typeof widgets[number])
+        widgets.push({ widget_id: 'WGT-016', widget_type: 'kpi_group', widget_title: 'Schedule Health Summary', content: {
+          items: [{ key: 'critical_activity_count', label: 'Critical Activities', value: 126 },
+            { card_id: 'longest_path_activity_count', label: 'Longest-Path Activities', value: 128 }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-018', widget_type: 'lookahead_table', widget_title: 'Lookahead width check', content: {
           columns: [{ key: 'activity_id', label: 'Activity ID' }, { key: 'area_type', label: 'Area Type' }, { key: 'activity_name', label: 'Activity Name' }],
@@ -286,7 +293,14 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     const frameWidth = await page.locator('.bolt-dashboard').evaluate(el => el.getBoundingClientRect().width)
     expect(frameWidth).toBeGreaterThan(1800)
     const phaseBox = await page.getByRole('region', { name: 'Phase width check', exact: true }).boundingBox()
-    const ganttBox = await page.getByRole('region', { name: 'Trade schedule width check', exact: true }).boundingBox()
+    const gantt = page.getByRole('region', { name: 'Trade schedule width check', exact: true })
+    await expect(gantt.getByRole('button', { name: 'Structural Works', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(gantt.getByText('Structural Works', { exact: true })).toHaveCount(2)
+    await expect(gantt.getByText('Unassigned', { exact: false })).toHaveCount(0)
+    const health = page.getByRole('region', { name: 'Schedule Health Summary' })
+    await expect(health.getByText('Critical Activities', { exact: true })).toBeVisible()
+    await expect(health.getByText('Longest-Path Activities', { exact: true })).toHaveCount(0)
+    const ganttBox = await gantt.boundingBox()
     expect(phaseBox!.y).toBe(ganttBox!.y)
     expect(phaseBox!.width).toBeGreaterThan(750)
     expect(Math.abs(phaseBox!.width - ganttBox!.width)).toBeLessThan(2)
