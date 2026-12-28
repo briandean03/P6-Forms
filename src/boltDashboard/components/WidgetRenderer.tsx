@@ -1088,90 +1088,30 @@ export function WidgetRenderer({
             : typeof plannedCard?.value === "number" && typeof actualCard?.value === "number"
               ? (actualCard.value as number) - (plannedCard.value as number)
               : null;
-        // Older updates deliver WGT-008 as summary cards with no weekly series.
-        // Reuse WGT-009's cumulative planned/actual rows from the same update,
-        // aggregated to month-end points so the scale reads in months.
-        const wgt9 = (allWidgets ?? []).find((w) => w.widget_id === "WGT-009");
-        const wgt9c = ((wgt9?.widget_ast.content ?? {}) as Rec);
-        const weeklyRows = Array.isArray(wgt9c.data) ? (wgt9c.data as Rec[]) : [];
-        const monthKey = (iso: string) => String(iso ?? "").slice(0, 7);
+        // Use report snapshots at the last available week of each month.
+        const wgt9 = (allWidgets ?? []).find(w => w.widget_id === "WGT-009");
+        const wgt9c = (wgt9?.widget_ast.content ?? {}) as Rec;
+        const weeklyRows = Array.isArray(wgt9c.data) ? wgt9c.data as Rec[] : [];
+        const cutoff = String(c.data_date ?? dataDate ?? "").slice(0, 10);
         const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        // The source rows hold weekly increments. Group them by month, then
-        // accumulate across months so each point is the true cumulative
-        // position at that month's end.
-        const weeksByMonth = new Map<string, Rec[]>();
+        const months = new Map<string, Rec>();
         for (const row of weeklyRows) {
-          const end = String(row.period_end ?? "");
-          if (!/^\d{4}-\d{2}/.test(end)) continue;
-          (weeksByMonth.get(monthKey(end)) ?? weeksByMonth.set(monthKey(end), []).get(monthKey(end))!).push(row);
-        }
-        const monthly = [...weeksByMonth.entries()]
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([key, weeks]): Rec => {
-            const last = weeks[weeks.length - 1] ?? {};
-            return {
-              ...last,
-              month_label: `${monthNames[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`,
-            };
-          });
-        let cumPlanned = 0;
-        let cumActual = 0;
-        for (const row of monthly) {
-          for (const week of weeksByMonth.get(String(row.period_end ?? "").slice(0, 7)) ?? []) {
-            cumPlanned += typeof week.planned_pp === "number" ? week.planned_pp : 0;
-            cumActual += typeof week.actual_pp === "number" ? week.actual_pp : 0;
-          }
-          row.planned_pp = cumPlanned;
-          row.actual_pp = cumActual;
-        }
-        const monthlySeries = (Array.isArray(wgt9c.series) ? seriesOf(wgt9c) : []).map((s) =>
-          s.value_field === "planned_pp"
-            ? { ...s, name: "Cumulative Planned Progress" }
-            : s.value_field === "actual_pp"
-              ? { ...s, name: "Cumulative Actual Progress" }
-              : s,
-        );
-        // Extend the curve to project completion: WGT-003's forecast
-        // completion KPI is the source of truth, with WGT-002's duration bar
-        // end marker as fallback. Planned continues to 100% (the baseline
-        // plan completes the project); actual stays empty past the data date.
-        const wgt3 = (allWidgets ?? []).find((w) => w.widget_id === "WGT-003");
-        const wgt3Items = Array.isArray(wgt3?.widget_ast.content?.items)
-          ? (wgt3.widget_ast.content.items as Rec[])
-          : [];
-        const forecastCompletion = wgt3Items.find((it) => it.key === "forecast_completion_date");
-        const wgt2 = (allWidgets ?? []).find((w) => w.widget_id === "WGT-002");
-        const wgt2Source = Array.isArray(wgt2?.widget_ast.content?.source)
-          ? (wgt2.widget_ast.content.source as Rec[])
-          : [];
-        const durationBar = wgt2Source.find((s) => s.duration_bar?.segments)?.duration_bar as Rec | undefined;
-        const projectEnd = String(
-          forecastCompletion?.value ?? durationBar?.end_marker_label ?? "",
-        ).slice(0, 10);
-        const last = monthly[monthly.length - 1] as Rec | undefined;
-        const lastEnd = String(last?.period_end ?? "");
-        if (/^\d{4}-\d{2}/.test(lastEnd) && /^\d{4}-\d{2}/.test(projectEnd) && projectEnd.slice(0, 7) > lastEnd.slice(0, 7)) {
-          const placeholders: Rec[] = [];
-          const cursor = new Date(`${lastEnd.slice(0, 7)}-01T00:00:00`);
-          for (let guard = 0; guard < 120; guard++) {
-            cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-            const key = cursor.toISOString().slice(0, 7);
-            const monthEnd = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0));
-            placeholders.push({
-              period_end: monthEnd.toISOString().slice(0, 10),
-              month_label: `${monthNames[cursor.getUTCMonth()]} ${key.slice(0, 4)}`,
-              planned_pp: null,
-              actual_pp: null,
+          const end = String(row.period_end ?? "").slice(0, 10);
+          if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(end) || (cutoff && end > cutoff)) continue;
+          const month = end.slice(0, 7);
+          if (end >= (months.get(month)?.period_end ?? "")) {
+            months.set(month, {
+              ...row,
+              period_end: end,
+              month_label: `${monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`,
             });
-            if (key >= projectEnd.slice(0, 7)) break;
           }
-          const startPlanned = cumPlanned;
-          const target = Math.max(100, startPlanned);
-          placeholders.forEach((p, i) => {
-            p.planned_pp = startPlanned + (target - startPlanned) * ((i + 1) / placeholders.length);
-          });
-          monthly.push(...placeholders);
         }
+        const monthly = [...months.values()].sort((a, b) => a.period_end.localeCompare(b.period_end));
+        const monthlySeries = [
+          { ...seriesOf(wgt9c).find(s => s.value_field === "planned_pp"), value_field: "planned_cumulative_pp", name: "Cumulative Planned Progress", semantic_series: "planned" },
+          { ...seriesOf(wgt9c).find(s => s.value_field === "actual_pp"), value_field: "actual_cumulative_pp", name: "Cumulative Actual Progress", semantic_series: "actual" },
+        ].filter(series => monthly.some(row => Number.isFinite(row[series.value_field])));
         body = (
           <div>
             <div
@@ -1213,7 +1153,7 @@ export function WidgetRenderer({
                 </span>
               </div>
             </div>
-            {monthly.length > 2 && monthlySeries.length > 0 ? (
+            {monthlySeries.length > 0 ? (
               <div className="mt-5">
                 <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
                   Cumulative progress by month

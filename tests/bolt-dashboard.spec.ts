@@ -87,7 +87,12 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         const week = uri.searchParams.get('report_id') === 'eq.r56' ? 56 : 55
         const widgets = [
           { widget_id: 'WGT-002', widget_type: 'kpi_group', widget_title: 'Progress summary', content: { kpis: [{ key: 'cumulative_actual_progress', label: 'Overall actual progress', value: week, unit: '%' }] } },
-          { widget_id: 'WGT-008', widget_type: 'line_chart', widget_title: 'Progress trend', content: { category_field: 'date', series: [{ name: 'Actual', value_field: 'actual', color_token: 'primary' }], data: [{ date: '2026-10-01', actual: 20 }, { date: '2026-10-12', actual: week }] } },
+          { widget_id: 'WGT-008', widget_type: week === 56 ? 'kpi_group' : 'line_chart', widget_title: 'Progress trend', content: week === 56 ? {
+            data_date: '2026-10-12', cards: [
+              { card_id: 'cumulative_planned_progress', value: 43.0254 },
+              { card_id: 'cumulative_actual_progress', value: 37.0547 },
+            ],
+          } : { category_field: 'date', series: [{ name: 'Actual', value_field: 'actual', color_token: 'primary' }], data: [{ date: '2026-10-01', actual: 20 }, { date: '2026-10-12', actual: week }] } },
           { widget_id: 'WGT-NEW', widget_type: 'future_widget', widget_title: 'Future data', content: {} },
         ]
         for (const id of ['WGT-025', 'WGT-027']) widgets.push({ widget_id: id, widget_type: 'hierarchical_table', widget_title: `Hierarchy ${id}`, content: {
@@ -141,7 +146,11 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
           data: [{ period_end: '2026-10-01', actual: 20 }, { period_end: '2026-10-12', actual: 24 }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-009', widget_type: 'line_chart', widget_title: 'Weekly planned actual', content: {
-          category_field: 'period_end', series: [{ name: 'Actual', value_field: 'actual_pp' }], data: [{ period_end: '2026-10-01', actual_pp: 1 }, { period_end: '2026-10-12', actual_pp: 2 }],
+          category_field: 'period_end', series: [{ name: 'Actual', value_field: 'actual_pp' }], data: [
+            { period_end: '2026-10-12', planned_pp: null, actual_pp: 2, planned_cumulative_pp: 43.0254, actual_cumulative_pp: 37.0547 },
+            { period_end: '2026-09-27', planned_pp: 6, actual_pp: 1, planned_cumulative_pp: 36.84, actual_cumulative_pp: 35 },
+            { period_end: '2026-10-01', planned_pp: 1, actual_pp: 1, planned_cumulative_pp: 38, actual_cumulative_pp: 36 },
+          ],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-010', widget_type: 'grouped_bar_chart', widget_title: 'Weekly variance', content: {} } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-013', widget_type: 'data_table', widget_title: 'Phase width check', content: {
@@ -319,7 +328,10 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(trend).toContainText('2026-09-22')
     await expect(trend).not.toContainText('2026-09-15')
     await expect(page.locator('.bolt-dashboard')).toHaveCSS('--dt-primary', '#5741DF')
-    await expect(page.getByRole('region', { name: 'Progress trend', exact: true }).locator('svg path')).not.toHaveCount(0)
+    const cumulative = page.getByRole('region', { name: 'Progress trend', exact: true })
+    await expect(cumulative.getByText('43.03%', { exact: true })).toBeVisible()
+    await expect(cumulative.locator('svg').getByText('43.0', { exact: true })).toBeVisible()
+    await expect(cumulative.locator('svg text[font-weight="600"]').filter({ hasText: /^38$/ })).toHaveCount(0)
     await expect(page.getByText('Widget type "future_widget" is not yet supported')).toBeVisible()
     for (const id of ['WGT-025', 'WGT-027']) {
       const hierarchy = page.getByRole('region', { name: `Hierarchy ${id}`, exact: true })
