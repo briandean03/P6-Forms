@@ -126,7 +126,7 @@ function KpiGrid({ theme, kpis, widgetId, twoColumn }: { theme: ThemeTokens; kpi
   const isWgt051 = widgetId === "WGT-051";
   return (
     <div
-      className={`grid gap-3${isWgt051 ? " wgt-051-kpi-grid" : widgetId === "WGT-016" ? " grid-cols-4" : widgetId === "WGT-031" ? " grid-cols-2 md:grid-cols-4" : twoColumn ? " sm:grid-cols-2" : " sm:grid-cols-2 xl:grid-cols-4"}`}
+      className={`grid gap-3${isWgt051 ? " wgt-051-kpi-grid" : widgetId === "WGT-016" ? " sm:grid-cols-3" : widgetId === "WGT-031" ? " grid-cols-2 md:grid-cols-4" : twoColumn ? " sm:grid-cols-2" : " sm:grid-cols-2 xl:grid-cols-4"}`}
       style={isWgt051 ? ({ "--kpi-count": kpis.length } as React.CSSProperties) : undefined}
     >
       {kpis.map((k, idx) => {
@@ -1354,6 +1354,10 @@ export function WidgetRenderer({
             : []
       ).filter(k => {
         const label = String(k.label ?? "").trim().toLowerCase();
+        if (widget.widget_id === "WGT-016") {
+          const longestPath = /^longest[\s_-]+path(?:[\s_-]+activities)?(?:[\s_-]+count)?$/i;
+          return !longestPath.test(label) && !longestPath.test(String(k.key ?? k.card_id ?? "").trim());
+        }
         if (widget.widget_id === "WGT-031") {
           return !["planned manpower", "manpower variance %"].includes(label);
         }
@@ -1869,7 +1873,7 @@ export function WidgetRenderer({
     }
 
     case "trade_schedule_gantt": {
-      body = <GanttView theme={theme} c={c} />;
+      body = <GanttView theme={theme} c={c} hideUnassigned={widget.widget_id === "WGT-014"} />;
       break;
     }
 
@@ -2117,9 +2121,15 @@ export function WidgetRenderer({
 import { defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf, writeStoredStrings, useDashboardStorage } from "@/boltDashboard/utils/storedSelection";
 
 
-function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
+function ganttTradeLabel(row: Rec) {
+  return nonemptyText(row.trade_name) ?? nonemptyText(row.trade_label) ?? tradeCodeOf(row);
+}
+
+function GanttView({ theme, c, hideUnassigned }: { theme: ThemeTokens; c: Rec; hideUnassigned: boolean }) {
   const TRADE_SELECTION_STORAGE_KEY = `${useDashboardStorage()}:trades`;
-  const data = Array.isArray(c.data) ? (c.data as Rec[]) : [];
+  const sourceRows = Array.isArray(c.data) ? (c.data as Rec[]) : [];
+  const data = hideUnassigned ? sourceRows.filter(row =>
+    ![tradeCodeOf(row), row.trade_name, row.trade_label].some(value => /^unassigned$/i.test(String(value ?? "").trim()))) : sourceRows;
   const axis = (c.time_axis ?? {}) as Rec;
   const start = axis.start ? new Date(String(axis.start)).getTime() : null;
   const end = axis.end ? new Date(String(axis.end)).getTime() : null;
@@ -2143,7 +2153,9 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
     new Date(t).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 
   const allTrades = Array.from(new Set(data.map((r) => tradeCodeOf(r)))).filter(Boolean);
-  const active = selectedTrades ?? defaultTradeCodes.filter((t) => allTrades.includes(t));
+  const storedTrades = selectedTrades?.filter(code => allTrades.includes(code)) ?? [];
+  const defaultTrades = defaultTradeCodes.filter(code => allTrades.includes(code));
+  const active = storedTrades.length ? storedTrades : defaultTrades.length ? defaultTrades : allTrades;
 
   return (
     <div className="flex flex-col gap-3">
@@ -2153,7 +2165,7 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
         </span>
         {allTrades.map((code) => {
           const on = active.includes(code);
-          const label = String(data.find((r) => tradeCodeOf(r) === code)?.trade_label ?? code);
+          const label = ganttTradeLabel(data.find(row => tradeCodeOf(row) === code) ?? { trade_code: code });
           return (
             <button
               key={code}
@@ -2168,7 +2180,7 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
               }}
               title={label !== code ? `${code} — ${label}` : code}
             >
-              {code}
+              {label}
             </button>
           );
         })}
@@ -2180,12 +2192,12 @@ function GanttView({ theme, c }: { theme: ThemeTokens; c: Rec }) {
             const pf = row.planned_finish ? new Date(String(row.planned_finish)).getTime() : end;
             const as = row.actual_start ? new Date(String(row.actual_start)).getTime() : null;
             const af = row.actual_finish ? new Date(String(row.actual_finish)).getTime() : null;
-            const label = String(row.trade_label ?? row.trade_code ?? row.row_id ?? "");
+            const label = ganttTradeLabel(row);
             const status = String(row.trade_status ?? "");
             const actualEnd = af ?? Math.min(dataDate ?? end, end);
             return (
               <div key={String(row.row_id)} className="flex items-center gap-2">
-                <span className="w-24 shrink-0 truncate text-[11px] font-medium" style={{ color: theme.colors.text_secondary }} title={label}>
+                <span className="w-36 shrink-0 break-words text-[11px] font-medium" style={{ color: theme.colors.text_secondary }} title={label}>
                   {label}
                 </span>
                 <div className="relative flex-1 py-0.5" style={{ background: theme.colors.empty_data_bg ?? "#F4F3F8", borderRadius: radius(theme, "radius_sm") }}>
