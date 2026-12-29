@@ -1,3 +1,4 @@
+import { AREA_TYPE_COLUMN, areaTypeNames, isActivityLocationColumn } from '@/lib/activityProgressLocations'
 import { loadPhotoDescriptions, photoStorageUrl } from '@/lib/photoDescriptions'
 import { formatReportNarrative, formatReportText, formatReportValue } from '@/lib/reportPrecision'
 import type { ProjectData, Trades } from '@/types/database'
@@ -2386,6 +2387,24 @@ function DataTableWidget({ ast }: { ast: Record<string, unknown> }) {
   if (!rows?.length) return <NoData />
   const columns = rawCols?.length ? rawCols : Object.keys(rows[0])
   return <SortableTable columns={columns} rows={rows} />
+}
+
+function activityProgressAst(ast: Record<string, unknown> | null) {
+  if (!ast) return ast
+  const content = getContent(ast)
+  const rows = content.rows as Record<string, unknown>[] | undefined
+  if (!Array.isArray(rows) || !rows.some(row => 'progress_by_level' in row || 'location_name' in row)) return ast
+
+  const columns = toColSpecs(Array.isArray(content.columns) ? content.columns : Object.keys(rows[0]))
+  const areaIndex = columns.findIndex(({ key, label }) => isActivityLocationColumn(key, label))
+  const visibleColumns = columns.filter(({ key, label }) => !isActivityLocationColumn(key, label))
+  visibleColumns.splice(areaIndex < 0 ? visibleColumns.length : areaIndex, 0, AREA_TYPE_COLUMN)
+  const areaName = areaTypeNames(content)
+  return { ...ast, content: {
+    ...content,
+    columns: visibleColumns,
+    rows: rows.map(row => ({ ...row, area_type: areaName(row) })),
+  } }
 }
 
 // exception_table — red accent header, no-exceptions state
@@ -5881,7 +5900,8 @@ export function ReportDashboardForm({
         } : null)
         setWidgets(((widgetRes.data ?? []) as DashboardWidget[]).filter(w => isDashboardWidgetVisible(w.widget_id)).map(w => ({
           ...w,
-          widget_ast: parseAst(w.widget_ast),
+          widget_ast: w.widget_id === 'WGT-020' && w.widget_type === 'data_table'
+            ? activityProgressAst(parseAst(w.widget_ast)) : parseAst(w.widget_ast),
         })))
       } catch (err) {
         if (cancelled) return

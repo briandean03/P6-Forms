@@ -1,3 +1,4 @@
+import { AREA_TYPE_COLUMN, areaTypeNames, isActivityLocationColumn } from '@/lib/activityProgressLocations';
 import { REPORT_PHASE_NAMES, orderReportPhases } from '@/lib/reportPhases';
 import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
 import { preferredWidgetSpan, widgetSpanClass } from '../utils/widgetLayout';
@@ -45,28 +46,6 @@ const NO_WIDGETS: WidgetRow[] = [];
 
 function nonemptyText(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;
-}
-
-function areaTypeNames(content: Rec) {
-  const options: Rec[] = Array.isArray(content.area_type_filter?.options) ? content.area_type_filter.options : [];
-  const labels = new Map<string, string>();
-  for (const option of options) {
-    const code = nonemptyText(option?.value)?.toUpperCase();
-    const label = nonemptyText(option?.label);
-    if (code && label && label.toUpperCase() !== code) labels.set(code, label);
-  }
-
-  return (row: Rec): string | undefined => {
-    const name = nonemptyText(row.location_name) ?? nonemptyText(row.area_type_name)
-      ?? nonemptyText(row.dgt_area_type_name)
-      ?? nonemptyText(row.area_type_label) ?? nonemptyText(row.dgt_area_type_label);
-    if (name) return name;
-
-    const codes = nonemptyText(row.area_type_code) ?? nonemptyText(row.dgt_area_type_code)
-      ?? nonemptyText(row.dgt_area_type) ?? nonemptyText(row.area_type);
-    return [...new Set(codes?.split(',').map(code => labels.get(code.trim().toUpperCase())).filter(Boolean))]
-      .join(', ') || undefined;
-  };
 }
 
 function engineeringTypeNames(rows: ChartDatum[]): ChartDatum[] {
@@ -1974,10 +1953,9 @@ export function WidgetRenderer({
       if (widget.widget_id === "WGT-018" || widget.widget_id === "WGT-020") {
         const extraColumns = widget.widget_id === "WGT-018"
           ? [{ key: "level", label: "Level" }, { key: "area_type", label: "Area Type" }]
-          : [{ key: "area_type", label: "Area Type" }];
+          : [AREA_TYPE_COLUMN];
         columns = columns.filter(col => !extraColumns.some(extra => extra.key === col.key)
-          && (!wgt20AreaType || (col.key !== "trade_label" && col.key !== "location_name"
-            && !/^(?:dgt_)?area_type(?:_(?:name|label|code))?$/.test(col.key))));
+          && (!wgt20AreaType || (col.key !== "trade_label" && !isActivityLocationColumn(col.key, col.label))));
         const activityIndex = columns.findIndex(col => col.key === "activity_name"
           || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));
         columns.splice(activityIndex < 0 ? columns.length : activityIndex + 1, 0, ...extraColumns);
