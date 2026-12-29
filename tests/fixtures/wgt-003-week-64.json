@@ -1,0 +1,37 @@
+{
+  "type": "kpi_group",
+  "title": "Schedule Position",
+  "content": {
+    "items": [
+      { "key": "forecast_completion_date", "unit": null, "label": "Forecast Completion", "value": "2028-01-03", "status": "delayed", "semantic": "planned_reference", "variance": 3, "data_type": "date", "variance_unit": "days", "reporting_date": "2026-12-06", "supporting_text": "Forecast completion is 3 days later than the planned completion date of 31 December 2027.", "comparison_label": "Planned Completion Date", "comparison_value": "2027-12-31", "spans_full_internal_width": true },
+      { "key": "current_project_delay_days", "unit": "days", "label": "Project Delay", "value": 3, "status": "delayed", "semantic": "critical", "variance": null, "data_type": "duration", "variance_unit": "days", "reporting_date": "2026-12-06", "supporting_text": "Project completion is forecast 3 days beyond the planned completion date of 31 December 2027.", "comparison_label": null, "comparison_value": null, "spans_full_internal_width": false },
+      { "key": "schedule_status", "unit": null, "label": "Schedule Status", "value": "Delayed", "status": "delayed", "semantic": "critical", "variance": null, "data_type": "text", "variance_unit": null, "reporting_date": "2026-12-06", "supporting_text": "Forecast completion of 3 January 2028 is 3 days beyond the approved planned completion date of 31 December 2027.", "comparison_label": null, "comparison_value": null, "spans_full_internal_width": false }
+    ],
+    "layout": "kpi_group",
+    "as_of_date": "2026-12-06",
+    "group_size": 3,
+    "internal_layout": [
+      { "row": 1, "cards": [{ "title": "Forecast Completion", "fields": ["forecast_completion_date"], "card_key": "forecast_completion", "column_span": 2, "spans_full_internal_width": true }], "columns": 1 },
+      { "row": 2, "cards": [
+        { "title": "Project Delay", "fields": ["current_project_delay_days"], "card_key": "project_delay", "column_span": 1, "spans_full_internal_width": false },
+        { "title": "Schedule Status", "fields": ["schedule_status"], "card_key": "schedule_status", "column_span": 1, "spans_full_internal_width": false }
+      ], "columns": 2 }
+    ]
+  },
+  "page_id": "PAGE-001",
+  "widget_id": "WGT-003",
+  "data_status": "available",
+  "interaction": { "type": "hover", "enabled": true, "controls": [] },
+  "semantic_role": "schedule_position",
+  "render_options": {
+    "grid": { "row_span": 2, "column_span": 6 },
+    "variant": "kpi_card_group",
+    "text_color_policy": {
+      "schedule_status": { "ahead_token": "on_track", "behind_token": "critical", "delayed_token": "critical", "unknown_token": "neutral", "warning_token": "warning", "critical_token": "critical", "on_track_token": "on_track" },
+      "use_design_tokens": true,
+      "resolve_colors_from": "design_specification.semantic_colors",
+      "forecast_completion_date": { "ahead_token": "on_track", "behind_token": "critical", "delayed_token": "critical", "unknown_token": "neutral", "warning_token": "warning", "critical_token": "critical", "on_track_token": "on_track" },
+      "current_project_delay_days": { "ahead_token": "on_track", "behind_token": "critical", "delayed_token": "critical", "unknown_token": "neutral", "warning_token": "warning", "critical_token": "critical", "on_track_token": "on_track" }
+    }
+  }
+}

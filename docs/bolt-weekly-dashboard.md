@@ -77,6 +77,14 @@ The slider reaches the last period supplied. Actuals after the data date are alw
 
 Current reports send three cards in `content.kpis`: planned, actual and `project_duration`. Each progress card carries its own variance, weekly change and previous-week comparison. The online card follows `content.layout.rows`, and the duration bar uses the heading, colours and date formats in `duration_bar`. The A3 views read the same data through `src/lib/overallProgress.ts`. Older `components[]` and segment-based reports still render as before.
 
+## WGT-003 schedule position
+
+Current reports send `content.items`, placed by `content.internal_layout` rows. Older `kpis`, `metrics` and `components` lists are also read. Zero is shown as a value; a missing value reads "Not reported". Value colours follow `render_options.text_color_policy` for the item's status.
+
+## Card heights
+
+Cards in the dashboard grid are top-aligned and end after their content, so a short card does not stretch to match a taller neighbour. WGT-007 bullets flow in two text columns on wide screens, reading down the first and then the second.
+
 ## Bolt layout parity
 
 The uploaded Bolt export is the presentation reference across all dashboard sections. `src/boltDashboard/theme/boltWidgetWidths.ts` records the effective 12-column widths of all 49 widgets in that reference, combining its renderer overrides with its reporting structure. Known widgets use this profile instead of regenerated JSON widths or automatic expansion. For example, WGT-009/010 share a row, WGT-013/014 share the next row, WGT-018 is full width, and WGT-031 is full width above paired WGT-032/033. This profile contains no project, report or structure identifiers. Selected-project data, week loading and layout page placement remain dynamic.

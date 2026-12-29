@@ -421,7 +421,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
                     {p.title}
                   </h2>
                   {p.page_id === 'dashboard-appendix' ? <Appendix key={`${schemaName}:${projectTextId}:${structure.report_id || structure.structure_id}:${structure.data_date}`} schemaName={schemaName} projectId={projectTextId} reportId={`week-${structure.week_num ?? structure.data_date}`} dataDate={structure.data_date || `week-${structure.week_num}`} /> : pageWidgets.length > 0 ? (
-                    <div className="bolt-widget-grid grid grid-cols-1 md:grid-cols-12 gap-4 min-w-0" style={{ rowGap: space(theme, "gap_xl") }}>
+                    <div className="bolt-widget-grid grid grid-cols-1 items-start md:grid-cols-12 gap-4 min-w-0" style={{ rowGap: space(theme, "gap_xl") }}>
                       {pageWidgets.map((w, widgetIndex) => {
                         return (
                           <div className="contents bolt-print-item" key={`${w.widget_record_id ?? w.widget_id}:${w.id}`}>

@@ -40,7 +40,9 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
               {String(section.title ?? "")}
             </p>
             {bullets.length > 0 || proseBullets.length > 0 ? (
-              <ul className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-2.5 md:grid-cols-2">
+              // Newspaper columns, not a grid: a long bullet must not open a gap
+              // beside it. Reads down the first column, then the second.
+              <ul className="-mb-2.5 min-w-0 gap-x-8 md:mb-0 md:columns-2">
                 {bullets.map((bullet, bi) => {
                   const activity = String(bullet.activity ?? "").trim();
                   const status = formatReportNarrative(String(bullet.verified_achievement ?? bullet.planned_action ?? "")).trim();
@@ -48,7 +50,7 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
                   return (
                     <li
                       key={String(bullet.activity ?? bi)}
-                      className="flex gap-2.5 text-[13px] leading-6"
+                      className="mb-2.5 flex break-inside-avoid gap-2.5 text-[13px] leading-6"
                       style={{ color: theme.colors.text_primary, overflowWrap: "anywhere" }}
                     >
                       <span
@@ -67,7 +69,7 @@ export function NarrativeSummary({ theme, ast }: { theme: ThemeTokens; ast: Widg
                 {proseBullets.map((sentence, bi) => (
                   <li
                     key={`prose-${bi}`}
-                    className="flex gap-2.5 text-[13px] leading-6"
+                    className="mb-2.5 flex break-inside-avoid gap-2.5 text-[13px] leading-6"
                     style={{ color: theme.colors.text_primary, overflowWrap: "anywhere" }}
                   >
                     <span
