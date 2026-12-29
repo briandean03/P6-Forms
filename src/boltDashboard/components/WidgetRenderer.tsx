@@ -57,7 +57,8 @@ function areaTypeNames(content: Rec) {
   }
 
   return (row: Rec): string | undefined => {
-    const name = nonemptyText(row.area_type_name) ?? nonemptyText(row.dgt_area_type_name)
+    const name = nonemptyText(row.location_name) ?? nonemptyText(row.area_type_name)
+      ?? nonemptyText(row.dgt_area_type_name)
       ?? nonemptyText(row.area_type_label) ?? nonemptyText(row.dgt_area_type_label);
     if (name) return name;
 
@@ -1975,7 +1976,7 @@ export function WidgetRenderer({
           ? [{ key: "level", label: "Level" }, { key: "area_type", label: "Area Type" }]
           : [{ key: "area_type", label: "Area Type" }];
         columns = columns.filter(col => !extraColumns.some(extra => extra.key === col.key)
-          && (!wgt20AreaType || (col.key !== "trade_label"
+          && (!wgt20AreaType || (col.key !== "trade_label" && col.key !== "location_name"
             && !/^(?:dgt_)?area_type(?:_(?:name|label|code))?$/.test(col.key))));
         const activityIndex = columns.findIndex(col => col.key === "activity_name"
           || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));

@@ -173,8 +173,8 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
           rows: [{ activity_id: 'A1', activity_name: 'Upcoming work', level: 'Stale level', area_type: 'Stale area' }],
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-020', widget_type: 'data_table', widget_title: 'Trade progress by level', content: {
-          columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'dgt_area_type', label: 'Area Type' }, { key: 'area_type_name', label: 'Area Type Name' }, { key: 'level:L1', label: 'Level 1', data_type: 'percentage', value_source: 'progress_by_level', level_code: 'L1' }],
-          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'TW', dgt_area_type: 'TW', area_type_name: 'Tower, Annex', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45, source_activity_ids: ['BLOCK-1'] }, L2: { planned_percent: 0, actual_percent: 0, source_activity_ids: ['BLOCK-2'] } } }],
+          columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'dgt_area_type', label: 'Area Type' }, { key: 'area_type_name', label: 'Area Type Name' }, { key: 'location_name', label: 'Location Name' }, { key: 'level:L1', label: 'Level 1', data_type: 'percentage', value_source: 'progress_by_level', level_code: 'L1' }],
+          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'TW', dgt_area_type: 'TW', area_type_name: 'Legacy area name', location_name: 'Tower, Annex', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45, source_activity_ids: ['BLOCK-1'] }, L2: { planned_percent: 0, actual_percent: 0, source_activity_ids: ['BLOCK-2'] } } }],
         } } as typeof widgets[number])
         for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
         for (const id of ['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
@@ -265,6 +265,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     const blockwork = tradeMatrix.getByRole('row').filter({ hasText: 'Install blockwork' })
     await expect(blockwork.getByRole('cell', { name: 'TW', exact: true })).toHaveCount(0)
     await expect(tradeMatrix.getByRole('columnheader', { name: 'Area Type Name', exact: true })).toHaveCount(0)
+    await expect(tradeMatrix.getByRole('columnheader', { name: 'Location Name', exact: true })).toHaveCount(0)
     await expect(blockwork).toContainText('45.0%')
     await expect(blockwork.getByRole('cell', { name: 'Tower, Annex', exact: true })).toBeVisible()
     await tradeMatrix.getByRole('button', { name: 'Planned %', exact: true }).click()
