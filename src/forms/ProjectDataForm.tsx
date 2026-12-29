@@ -465,6 +465,15 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
 
       await runReportSync({
         schema: schemaName, projectId: projectTextId, signal: controller.signal,
+        baselineStep: async (pipelineRunId, action) => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { data, error } = await (supabase as any).schema('public').rpc('report_baseline_149g_step', {
+            p_schema_name: schemaName, p_project_id: projectTextId,
+            p_pipeline_run_id: pipelineRunId, p_action: action,
+          })
+          if (error) throw new Error('Webhook 149G baseline tracking: ' + error.message)
+          return data
+        },
         readCalculationFlowStatus: async (pipelineRunId): Promise<CalculationFlowStatus | null> => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const { data: flows, error } = await (supabase as any).schema('public').rpc('report_calculation_flow_status', {
