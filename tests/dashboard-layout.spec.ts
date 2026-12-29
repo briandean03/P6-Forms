@@ -121,3 +121,35 @@ test('WGT-003 still reads the older kpis shape', async ({ page }) => {
   await expect(region(page, schedule)).toContainText('Current Delay0days')
   await expect(region(page, schedule)).toContainText('On Schedule')
 })
+
+const columns = ['item', 'detail', 'status'].map(key => ({ key, label: `Column ${key}` }))
+const rows = Array.from({ length: 40 }, (_, i) => ({ row_id: `r${i}`, item: `Item ${i}`, detail: 'Supplied detail', status: 'Open' }))
+const longTables: Widget[] = [
+  { id: 'WGT-018', type: 'lookahead_table', title: 'Lookahead', content: { columns, rows } },
+  { id: 'WGT-028', type: 'exception_table', title: 'Open Exceptions', content: { columns, rows } },
+  { id: 'WGT-025', type: 'hierarchical_table', title: 'Hierarchy', content: { columns, rows } },
+  { id: 'WGT-007', type: 'exception_table', title: 'Major Exceptions', content: { rows: rows.map(row => ({ ...row, domain: 'Engineering', exception: row.item })) } },
+]
+for (const widget of longTables) test(`table header stays visible while scrolling: ${widget.id}`, async ({ page }) => {
+  await open(page, [widget])
+  const card = region(page, widget)
+  await expect(card.locator('thead')).toHaveCount(1)
+  const result = await card.locator('thead').evaluate(async head => {
+    // Scroll every scroller around the table, as a reader could.
+    const scrollers: HTMLElement[] = []
+    for (let el = head.parentElement; el && !el.matches('section[aria-label]'); el = el.parentElement)
+      if (/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) scrollers.push(el)
+    scrollers.forEach(el => { el.scrollTop = 300 })
+    await new Promise(requestAnimationFrame)
+    const box = head.getBoundingClientRect(), host = scrollers[0]?.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + 30, box.y + box.height / 2)
+    return { scrollers: scrollers.length, scrolled: scrollers[0]?.scrollTop, offset: host ? box.y - host.y : null, covered: !head.contains(hit), background: getComputedStyle(head.querySelector('tr')!).backgroundColor }
+  })
+  expect(result.scrollers).toBe(1)
+  expect(result.scrolled).toBe(300)
+  expect(Math.abs(result.offset!)).toBeLessThan(2)
+  expect(result.covered).toBe(false)
+  expect(result.background).not.toMatch(/, 0\)$/)
+  await page.emulateMedia({ media: 'print' })
+  await expect(card.locator('thead').first()).toHaveCSS('position', 'static')
+})

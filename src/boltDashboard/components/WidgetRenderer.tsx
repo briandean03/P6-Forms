@@ -1817,7 +1817,7 @@ export function WidgetRenderer({
 
     case "exception_table":
       body = widget.widget_id === "WGT-028" ? (
-        <div className="print-collapse max-h-80 overflow-y-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
+        <div className="bolt-scroll-host print-collapse max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
           <ExceptionTable theme={theme} ast={ast} />
         </div>
       ) : <ExceptionTable theme={theme} ast={ast} blankUnassignedStatus={widget.widget_id === "WGT-030"} />;

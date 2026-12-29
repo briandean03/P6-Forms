@@ -85,6 +85,8 @@ Current reports send `content.items`, placed by `content.internal_layout` rows. 
 
 Cards in the dashboard grid are top-aligned and end after their content, so a short card does not stretch to match a taller neighbour. WGT-007 bullets flow in two text columns on wide screens, reading down the first and then the second.
 
+Table headers stay in view on screen while a table scrolls inside its card. Printing keeps its own repeated headers.
+
 ## Bolt layout parity
 
 The uploaded Bolt export is the presentation reference across all dashboard sections. `src/boltDashboard/theme/boltWidgetWidths.ts` records the effective 12-column widths of all 49 widgets in that reference, combining its renderer overrides with its reporting structure. Known widgets use this profile instead of regenerated JSON widths or automatic expansion. For example, WGT-009/010 share a row, WGT-013/014 share the next row, WGT-018 is full width, and WGT-031 is full width above paired WGT-032/033. This profile contains no project, report or structure identifiers. Selected-project data, week loading and layout page placement remain dynamic.

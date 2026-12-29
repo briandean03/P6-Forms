@@ -6,6 +6,19 @@
 @media screen {
   /* The standalone Bolt layout already supplies its own content gutters. */
   .report-workspace.bolt-report-workspace { padding: 0; }
+
+  /* Column headers stay visible while a table scrolls inside its card. */
+  .bolt-dashboard thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  /* An outer scroller owns the scrolling, so the header must stick to it. */
+  .bolt-dashboard .bolt-scroll-host .print-collapse {
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }
 
 .bolt-dashboard .wgt-051-kpi-grid {

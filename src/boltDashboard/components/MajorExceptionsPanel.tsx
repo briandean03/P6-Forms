@@ -81,7 +81,7 @@ export function MajorExceptionsPanel({ theme, ast }: { theme: ThemeTokens; ast: 
         return (
           <div
             key={domain}
-            className="min-w-0 shrink-0 overflow-hidden"
+            className="min-w-0 shrink-0 overflow-clip"
             style={{
               border: `1px solid ${theme.colors.subtle_border ?? "#D9D6E8"}`,
               borderRadius: radius(theme, "kpi_card"),
