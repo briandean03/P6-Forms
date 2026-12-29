@@ -28,6 +28,7 @@ import { isSelfContainedProgress } from "@/lib/overallProgress";
 import { UnsupportedWidgetNotice } from "@/boltDashboard/components/UnsupportedWidgetNotice";
 import { NarrativeSummary } from "@/boltDashboard/components/NarrativeSummary";
 import { ExceptionTable } from "@/boltDashboard/components/ExceptionTable";
+import { EngineeringStatusPanel, hasEngineeringSummaryCards } from "@/boltDashboard/components/EngineeringStatusPanel";
 import { EngineeringSubmissionsTrend } from "@/boltDashboard/components/EngineeringSubmissionsTrend";
 import { PositionWidget, SubmissionsKpiPanel } from "@/boltDashboard/components/ProgressPositionPanels";
 
@@ -588,7 +589,7 @@ export function WidgetRenderer({
       ? Math.max(0, Math.min(2, donutContent.percentage_precision)) : undefined;
     body = (
       <div className="space-y-5">
-        <div className={annotationCards.size ? "grid grid-cols-1 lg:grid-cols-5 gap-6 items-start" : undefined}>
+        {hasEngineeringSummaryCards(c) ? <EngineeringStatusPanel theme={theme} content={c} renderOptions={ast.render_options as Rec | undefined} /> : <div className={annotationCards.size ? "grid grid-cols-1 lg:grid-cols-5 gap-6 items-start" : undefined}>
           <div className="lg:col-span-3">
             <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
               {String(donutComp?.title ?? "")}
@@ -624,7 +625,7 @@ export function WidgetRenderer({
               </div>
             ))}
           </div>}
-        </div>
+        </div>}
         {tableColumns.length > 0 && (
           <section>
             <h3 className="mb-2 text-[12px] font-semibold" style={{ color: theme.colors.text_secondary }}>

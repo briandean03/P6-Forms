@@ -1,0 +1,313 @@
+{
+  "type": "composite",
+  "title": "Overall Engineering Status",
+  "widget_id": "WGT-005",
+  "page_id": "PAGE-001",
+  "data_status": "available",
+  "semantic_role": "overall_engineering_status",
+  "content": {
+    "data_date": "2026-12-06",
+    "chart_type": "composite",
+    "reporting_week": 64,
+    "components": [
+      {
+        "component_id": "engineering_status_donut",
+        "component_type": "donut_chart",
+        "chart_type": "donut",
+        "title": "Overall Engineering Status",
+        "data": [
+          {
+            "count": 0,
+            "status": "A"
+          },
+          {
+            "count": 3238,
+            "status": "B"
+          },
+          {
+            "count": 75,
+            "status": "C"
+          },
+          {
+            "count": 275,
+            "status": "D"
+          },
+          {
+            "count": 47,
+            "status": "UR"
+          }
+        ],
+        "datadate": "2026-12-06",
+        "series": [
+          {
+            "name": "Engineering Transmittals",
+            "unit": "count",
+            "value_field": "count",
+            "semantic_series": "actual"
+          }
+        ],
+        "inner_ring": {
+          "enabled": true,
+          "segments": [],
+          "color_token": "primary_light",
+          "denominator": 6299,
+          "not_submitted": null,
+          "planned_to_date": 5435,
+          "submitted_to_date": 3611
+        },
+        "status_ring": {
+          "data": [
+            {
+              "count": 0,
+              "status": "A"
+            },
+            {
+              "count": 3238,
+              "status": "B"
+            },
+            {
+              "count": 75,
+              "status": "C"
+            },
+            {
+              "count": 275,
+              "status": "D"
+            },
+            {
+              "count": 47,
+              "status": "UR"
+            }
+          ],
+          "denominator": 6299,
+          "status_order": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "UR"
+          ]
+        },
+        "status_order": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "UR"
+        ],
+        "category_field": "status",
+        "total_count": 6299,
+        "center_label": "Total Transmittals",
+        "center_total": 6299,
+        "center_metric": {
+          "unit": "count",
+          "label": "Total Transmittals",
+          "value": 6299,
+          "data_type": "count"
+        },
+        "outer_base_ring": {
+          "value": 6299,
+          "represents": "all_transmittals",
+          "denominator": 6299,
+          "semantic_color": "neutral_light"
+        },
+        "planned_inner_ring": {
+          "label": "Planned to Data Date",
+          "fraction": 0.8628,
+          "denominator": 6299,
+          "partial_ring": true,
+          "planned_count": 5435,
+          "percentage_of_total": 86.3
+        },
+        "percentage_base": "total_transmittals",
+        "percentage_precision": 1,
+        "show_percentages": true,
+        "total_transmittals": 6299,
+        "chart_summary_text": "As of 6 December 2026, 6,299 engineering transmittals are recorded in the overall engineering population. Recorded status counts are 0 for status A, 3,238 for status B, 75 for status C, 275 for status D and 47 under review (UR). The remaining 2,664 transmittals carry no recorded approval status and are retained in the neutral base ring. Planned submissions to the data date total 5,435, equal to 86.3% of the overall population, with 3,611 submitted to date. 2,546 transmittals are overdue and not submitted."
+      },
+      {
+        "component_id": "engineering_submission_totals",
+        "component_type": "summary_card",
+        "title": "Submission Totals",
+        "metrics": [
+          {
+            "key": "planned_submissions_to_datadate",
+            "unit": "transmittals",
+            "label": "Planned Submissions to Date",
+            "value": 5435,
+            "source_field": "engineering_status_package.overall.planned_submissions_to_datadate",
+            "semantic_color_token": "planned"
+          },
+          {
+            "key": "submitted_to_datadate",
+            "unit": "transmittals",
+            "label": "Actual Submissions to Date",
+            "value": 3611,
+            "source_field": "engineering_status_package.overall.submitted_to_datadate",
+            "semantic_color_token": "actual"
+          },
+          {
+            "key": "overdue_not_submitted",
+            "unit": "transmittals",
+            "label": "Overdue Not Submitted",
+            "value": 2546,
+            "source_field": "engineering_status_package.overall.overdue_not_submitted",
+            "semantic_color_token": "critical"
+          }
+        ]
+      },
+      {
+        "component_id": "engineering_status_by_type_summary",
+        "component_type": "status_by_type_summary_card",
+        "title": "Status by Transmittal Type",
+        "rows": [
+          {
+            "statuses": {
+              "A": 0,
+              "B": 3022,
+              "C": 64,
+              "D": 57,
+              "UR": 42
+            },
+            "type_name": "DWG",
+            "approved_count": 3022,
+            "resubmit_count": 121,
+            "unreviewed_count": 42,
+            "total_transmittals": 5699
+          },
+          {
+            "statuses": {
+              "A": 0,
+              "B": 17,
+              "C": 1,
+              "D": 212,
+              "UR": 2
+            },
+            "type_name": "MAT",
+            "approved_count": 17,
+            "resubmit_count": 213,
+            "unreviewed_count": 2,
+            "total_transmittals": 326
+          },
+          {
+            "statuses": {
+              "A": 0,
+              "B": 114,
+              "C": 6,
+              "D": 0,
+              "UR": 2
+            },
+            "type_name": "MST",
+            "approved_count": 114,
+            "resubmit_count": 6,
+            "unreviewed_count": 2,
+            "total_transmittals": 159
+          },
+          {
+            "statuses": {
+              "A": 0,
+              "B": 85,
+              "C": 4,
+              "D": 6,
+              "UR": 1
+            },
+            "type_name": "PRQ",
+            "approved_count": 85,
+            "resubmit_count": 10,
+            "unreviewed_count": 1,
+            "total_transmittals": 111
+          },
+          {
+            "statuses": {
+              "A": 0,
+              "B": 0,
+              "C": 0,
+              "D": 0,
+              "UR": 0
+            },
+            "type_name": "UNASSIGNED",
+            "approved_count": 0,
+            "resubmit_count": 0,
+            "unreviewed_count": 0,
+            "total_transmittals": 4
+          }
+        ],
+        "columns": [
+          {
+            "key": "type_name",
+            "label": "Transmittal Type"
+          },
+          {
+            "key": "approved_count",
+            "label": "A+B"
+          },
+          {
+            "key": "resubmit_count",
+            "label": "C+D"
+          },
+          {
+            "key": "unreviewed_count",
+            "label": "UR"
+          }
+        ],
+        "grouping_rules": {
+          "approved_codes": [
+            "A",
+            "B"
+          ],
+          "resubmit_codes": [
+            "C",
+            "D"
+          ],
+          "unreviewed_codes": [
+            "UR"
+          ],
+          "never_infer_missing_counts": true
+        },
+        "display_options": {
+          "compact": true,
+          "show_zero_counts": true,
+          "show_all_source_types": true,
+          "show_original_codes_in_tooltip": true
+        },
+        "semantic_color_tokens": {
+          "approved": "on_track",
+          "resubmit": "critical",
+          "unreviewed": "neutral"
+        }
+      }
+    ]
+  },
+  "render_options": {
+    "grid": {
+      "row_span": 2,
+      "column_span": 6
+    },
+    "layout": "donut_with_two_summary_cards",
+    "show_reporting_date": true,
+    "panel_layout": {
+      "donut": {
+        "column": 1,
+        "legend_position": "bottom",
+        "show_inner_ring": true
+      },
+      "gap_px": 16,
+      "align_items": "stretch",
+      "mobile_columns": 1,
+      "tablet_columns": 2,
+      "desktop_columns": 3,
+      "submission_totals": {
+        "column": 2,
+        "card_variant": "kpi_card"
+      },
+      "status_by_type": {
+        "column": 3,
+        "card_variant": "kpi_card"
+      },
+      "desktop_column_percentages": [
+        38,
+        25,
+        37
+      ]
+    }
+  }
+}

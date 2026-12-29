@@ -967,6 +967,11 @@ export function TransmittalDonutChart({
   centerMetric,
   plannedCount,
   height = 280,
+  plannedLabel = "Planned (to date)",
+  remainderLabel,
+  percentagePrecision = 0,
+  legendBelow = false,
+  summary,
 }: {
   theme: ThemeTokens;
   data: ChartDatum[];
@@ -976,6 +981,13 @@ export function TransmittalDonutChart({
   /** Planned (to date) transmittals drawn as the inner purple ring. */
   plannedCount?: number | null;
   height?: number;
+  plannedLabel?: string;
+  /** Names the part of the ring without a status; also shows its share. */
+  remainderLabel?: string;
+  percentagePrecision?: number;
+  legendBelow?: boolean;
+  /** Text alternative for the ring. */
+  summary?: string;
 }) {
   const submitted = data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const totalTransmittals = typeof centerMetric?.value === "number" ? centerMetric.value : submitted;
@@ -991,6 +1003,7 @@ export function TransmittalDonutChart({
     return {
       label,
       value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
+      missing: d[valueField] == null,
       color: statusColors.get(code) ?? semanticColor(theme, undefined),
     };
   });
@@ -1019,11 +1032,13 @@ export function TransmittalDonutChart({
       : undefined;
 
   return (
-    <div className="flex items-center gap-5 flex-wrap" style={{ minHeight: height }}>
+    <div className={legendBelow ? "flex flex-col items-center gap-3" : "flex items-center gap-5 flex-wrap"} style={{ minHeight: height }}>
       <svg
         viewBox="0 0 160 160"
         style={{ width: "100%", maxWidth: height, height: "auto" }}
         className="shrink-0"
+        role={summary ? "img" : undefined}
+        aria-label={summary}
       >
         <circle cx="80" cy="80" r={R} fill="none" stroke={baseRing} strokeWidth="16" />
         <g transform="rotate(-90 80 80)">
@@ -1038,7 +1053,9 @@ export function TransmittalDonutChart({
               strokeWidth="16"
               strokeDasharray={a.dash}
               strokeDashoffset={a.offset}
-            />
+            >
+              <title>{`${a.label}: ${a.value.toLocaleString()} (${(a.frac * 100).toFixed(percentagePrecision)}%)`}</title>
+            </circle>
           ))}
         </g>
         {plannedDash != null && (
@@ -1066,25 +1083,25 @@ export function TransmittalDonutChart({
           </>
         )}
       </svg>
-      <div className="flex flex-col gap-1.5 min-w-[130px] flex-1">
+      <div className={legendBelow ? "flex flex-wrap justify-center gap-x-4 gap-y-1.5" : "flex flex-col gap-1.5 min-w-[130px] flex-1"}>
         {arcs.map((a, i) => (
           <span key={i} className="inline-flex items-center gap-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: a.color }} />
             <span className="truncate">{a.label}</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
-              {a.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              {a.missing ? "—" : a.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
-            <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(0)}%</span>
+            {!a.missing && <span className="tabular-nums text-[11px]">{(a.frac * 100).toFixed(percentagePrecision)}%</span>}
           </span>
         ))}
         {plannedCount != null && plannedFrac != null && (
           <span className="inline-flex items-center gap-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: innerRing, opacity: 0.35 }} />
-            <span className="truncate">Planned (to date)</span>
+            <span className="truncate">{plannedLabel}</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
               {plannedCount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
-            <span className="tabular-nums text-[11px]">{((plannedFrac ?? 0) * 100).toFixed(0)}%</span>
+            <span className="tabular-nums text-[11px]">{((plannedFrac ?? 0) * 100).toFixed(percentagePrecision)}%</span>
           </span>
         )}
         {(() => {
@@ -1093,10 +1110,11 @@ export function TransmittalDonutChart({
           return (
             <span className="inline-flex items-center gap-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: baseRing }} />
-              <span className="truncate">Not submitted</span>
+              <span className="truncate">{remainderLabel ?? "Not submitted"}</span>
               <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
                 {notSubmitted.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </span>
+              {remainderLabel && <span className="tabular-nums text-[11px]">{((notSubmitted / totalTransmittals) * 100).toFixed(percentagePrecision)}%</span>}
             </span>
           );
         })()}

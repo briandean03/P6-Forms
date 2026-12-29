@@ -81,6 +81,10 @@ Current reports send three cards in `content.kpis`: planned, actual and `project
 
 Current reports send `content.items`, placed by `content.internal_layout` rows. Older `kpis`, `metrics` and `components` lists are also read. Zero is shown as a value; a missing value reads "Not reported". Value colours follow `render_options.text_color_policy` for the item's status.
 
+## WGT-005 engineering status
+
+Payloads with summary cards render the donut, submission totals and status by type side by side, in the columns and widths from `render_options.panel_layout`. Percentages use all transmittals, and the part of the ring without a status is labelled "No recorded status". Missing counts show as a dash. Older donut and table payloads keep their layout. The A3 engineering tile reads its totals from the same cards.
+
 ## Card heights
 
 Cards in the dashboard grid are top-aligned and end after their content, so a short card does not stretch to match a taller neighbour. WGT-007 bullets flow in two text columns on wide screens, reading down the first and then the second.

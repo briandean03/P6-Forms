@@ -137,8 +137,10 @@ function sumKnown(values: (number | null)[]): number | null {
 }
 
 export function engineeringTileCounts(summary: Record<string, unknown>, breakdown: Record<string, unknown>) {
-  const metrics = widgetMetrics(summary).filter(metric => numeric(metric.value) != null)
   const components = asRecords(summary.components)
+  // Summary cards carry their metrics directly on the component.
+  const metrics = [...widgetMetrics(summary), ...components.flatMap(component => asRecords(component.metrics))]
+    .filter(metric => numeric(metric.value) != null)
   const donut = components.find(component => component.component_type === 'donut_chart')
   const chart = { ...donut, ...asObject(donut?.content) }
   const annotations = { ...asObject(summary.submission_annotation), ...asObject(chart.submission_annotation) }
@@ -148,7 +150,7 @@ export function engineeringTileCounts(summary: Record<string, unknown>, breakdow
       ?? numeric(annotations.submitted_to_datadate ?? annotations.submitted_to_date)
       ?? sumKnown(rows.map(row => row.submitted)),
     total: numeric(findMetric(metrics, /total_transmittals/i)?.value)
-      ?? numeric(annotations.total_transmittals) ?? sumKnown(rows.map(row => row.total)),
+      ?? numeric(annotations.total_transmittals) ?? numeric(chart.total_transmittals) ?? sumKnown(rows.map(row => row.total)),
     overdue: numeric(findMetric(metrics, /overdue_not_submitted/i)?.value)
       ?? numeric(annotations.overdue_not_submitted),
   }

@@ -4653,9 +4653,10 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
     const metrics = [c.kpis, c.primary_metrics, c.context_metrics, c.summary_metrics]
       .flatMap(value => Array.isArray(value) ? value as Record<string, unknown>[] : [])
     const metric = (key: string) => metrics.find(item => item.key === key)?.value
-    const submitted = metric('submitted_to_datadate') ?? metric('submitted_to_date')
-    const total = metric('total_transmittals')
-    const overdue = metric('overdue_not_submitted')
+    const nested = engineeringTileCounts(c, {})
+    const submitted = metric('submitted_to_datadate') ?? metric('submitted_to_date') ?? nested.submitted
+    const total = metric('total_transmittals') ?? nested.total
+    const overdue = metric('overdue_not_submitted') ?? nested.overdue
     if (submitted != null) return <div className="a3-summary-stat">
       <strong>{fmtNum(submitted, 0)}{total != null && ` of ${fmtNum(total, 0)}`} submitted</strong>
       {overdue != null && <span>{fmtNum(overdue, 0)} overdue and unsubmitted</span>}
