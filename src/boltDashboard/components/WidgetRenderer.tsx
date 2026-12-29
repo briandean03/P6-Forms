@@ -1,3 +1,4 @@
+import { RiskRegister } from './RiskRegister';
 import { AREA_TYPE_COLUMN, areaTypeNames, isActivityLocationColumn } from '@/lib/activityProgressLocations';
 import { REPORT_PHASE_NAMES, orderReportPhases } from '@/lib/reportPhases';
 import { formatReportNarrative, formatReportValue } from '@/lib/reportPrecision';
@@ -1824,7 +1825,9 @@ export function WidgetRenderer({
       break;
 
     case "exception_table":
-      body = widget.widget_id === "WGT-028" ? (
+      body = widget.widget_id === "WGT-021" && (ast.render_options as Rec | undefined)?.layout === "risk_register" ? (
+        <RiskRegister key={widget.report_id} theme={theme} ast={ast} />
+      ) : widget.widget_id === "WGT-028" ? (
         <div className="bolt-scroll-host print-collapse max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
           <ExceptionTable theme={theme} ast={ast} />
         </div>

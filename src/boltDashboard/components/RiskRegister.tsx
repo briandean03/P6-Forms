@@ -1,0 +1,177 @@
+import { useState } from 'react';
+import type { WidgetAst } from '../api/dashboardApi';
+import type { ThemeTokens } from '../theme/designTheme';
+import { StatusBadge } from './widgetPrimitives';
+import { formatReportNarrative } from '@/lib/reportPrecision';
+
+type Finding = Record<string, unknown>;
+type CategoryCard = { key: string; label: string };
+const CATEGORY_KEYS: Record<string, string> = {
+  confirmed_existing_issue: 'existing_issues',
+  emerging_future_risk: 'emerging_risks',
+  area_of_concern: 'areas_of_concern',
+};
+const DETAIL_LABELS: Record<string, string> = {
+  full_description: 'Full description', observed_fact: 'Observed fact',
+  analytical_interpretation: 'Assessment', potential_consequence: 'Potential consequence',
+  risk_cause: 'Risk cause', affected_areas: 'Affected areas', impact: 'Impact',
+  likelihood: 'Likelihood', risk_score: 'Risk score', evidence_confidence: 'Evidence confidence',
+  verification_required: 'Verification required', evidence_refs: 'Evidence references',
+  related_finding_ids: 'Related findings (shared evidence, relationship unverified)',
+};
+const SORTS = { source_order: 'Report order', priority: 'Priority', criticality: 'Criticality', risk_score: 'Risk score', category: 'Category', domain: 'Domain' };
+const PRIORITIES = ['critical', 'high', 'medium', 'low', 'monitor', 'unrated'];
+const EMPTY_FILTERS = { category: 'all', domain: 'all', priority: 'all', search: '', sort: 'source_order' };
+
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
+const values = (value: unknown) => (Array.isArray(value) ? value : [value]).map(text).filter(Boolean);
+const label = (value: string) => value.replace(/_/g, ' ').replace(/^\w/, first => first.toUpperCase());
+const domainKey = (row: Finding) => text(row.domain_code) || text(row.domain);
+const priorityKey = (row: Finding) => text(row.priority || row.severity).toLowerCase() || 'unrated';
+const categoryKey = (row: Finding) => CATEGORY_KEYS[text(row.finding_type)] ?? text(row.category).toLowerCase().replace(/ /g, '_');
+
+function compareFindings(a: Finding, b: Finding, sort: string) {
+  if (sort === 'priority') {
+    const rank = (row: Finding) => PRIORITIES.indexOf(priorityKey(row));
+    return (rank(a) < 0 ? PRIORITIES.length : rank(a)) - (rank(b) < 0 ? PRIORITIES.length : rank(b));
+  }
+  if (sort === 'risk_score' || sort === 'criticality') {
+    const score = (row: Finding) => typeof row[sort] === 'number' ? row[sort] as number : -1;
+    return score(b) - score(a);
+  }
+  return sort === 'category' || sort === 'domain' ? text(a[sort]).localeCompare(text(b[sort])) : 0;
+}
+
+export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAst }) {
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const content = ast.content ?? {};
+  const rows: Finding[] = Array.isArray(content.rows) ? content.rows : [];
+  const summary = content.summary as Finding | undefined;
+  const renderOptions = ast.render_options as { risk_register?: unknown } | undefined;
+  const layout = renderOptions?.risk_register as {
+    summary?: { category_cards?: CategoryCard[] };
+    expanded_details?: { fields?: string[] };
+  } | undefined;
+  const categories = layout?.summary?.category_cards ?? [{ key: 'all', label: 'All findings' }];
+  const detailFields = (layout?.expanded_details?.fields ?? Object.keys(DETAIL_LABELS)).filter(key => key in DETAIL_LABELS);
+  const counts = summary?.category_counts as Record<string, number> | undefined;
+  const domains = [...new Map(rows.map(row => [domainKey(row), text(row.domain)])).entries()].filter(([key]) => key);
+  const query = filters.search.trim().toLowerCase();
+  const findings = rows.map((row, index) => ({ row, id: text(row.item_id || row.activity_id) || String(index) }))
+    .filter(({ row }) => (filters.category === 'all' || categoryKey(row) === filters.category)
+      && (filters.domain === 'all' || domainKey(row) === filters.domain)
+      && (filters.priority === 'all' || priorityKey(row) === filters.priority)
+      && (!query || [row.activity_name, row.source_finding_id, row.description, row.full_description, row.domain, row.category, ...values(row.evidence_refs)]
+        .some(value => text(value).toLowerCase().includes(query))))
+    .sort((a, b) => compareFindings(a.row, b.row, filters.sort));
+  const allOpen = findings.length > 0 && findings.every(({ id }) => expanded.has(id));
+  const change = (key: keyof typeof EMPTY_FILTERS, value: string) => setFilters(previous => ({ ...previous, [key]: value }));
+  const border = theme.colors.subtle_border ?? '#D9D6E8';
+  const muted = theme.colors.text_secondary;
+  const controlClass = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm';
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: muted }}>
+        {typeof summary?.total_assessed === 'number' && <span>{rows.length} selected of {summary.total_assessed} assessed</span>}
+        {text(summary?.assessment_status) && <span>Assessment: {label(text(summary?.assessment_status))}</span>}
+        {text(summary?.overall_risk_status) && <span>Overall risk: {label(text(summary?.overall_risk_status))}</span>}
+      </div>
+      <div className="flex flex-wrap gap-2" aria-label="Finding category">
+        {categories.map(({ key, label: caption }) => (
+          <button key={key} type="button" className={controlClass} aria-pressed={filters.category === key}
+            style={{ background: filters.category === key ? theme.colors.alert_info_bg ?? '#E7E3FA' : undefined }}
+            onClick={() => change('category', key)}>
+            {caption} <strong>{key === 'all' ? rows.length : counts?.[key] ?? rows.filter(row => categoryKey(row) === key).length}</strong>
+          </button>
+        ))}
+      </div>
+      {domains.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Finding domain">
+        <span className="text-xs font-semibold">Domain</span>
+        {[['all', 'All domains'], ...domains].map(([key, name]) => (
+          <button key={key} type="button" className={controlClass} aria-pressed={filters.domain === key}
+            style={{ background: filters.domain === key ? theme.colors.alert_info_bg ?? '#E7E3FA' : undefined }}
+            onClick={() => change('domain', key)}>{name || label(key)}</button>
+        ))}
+      </div>}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">Search findings
+          <input type="search" className={controlClass} value={filters.search} onChange={event => change('search', event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs">Priority
+          <select className={controlClass} value={filters.priority} onChange={event => change('priority', event.target.value)}>
+            <option value="all">All priorities</option>
+            {PRIORITIES.map(priority => <option key={priority} value={priority}>{label(priority)}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs">Sort by
+          <select className={controlClass} value={filters.sort} onChange={event => change('sort', event.target.value)}>
+            {Object.entries(SORTS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </label>
+        <button type="button" className={controlClass} onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs" role="status" style={{ color: muted }}>{findings.length} of {rows.length} findings shown</p>
+        <button type="button" className={controlClass} disabled={!findings.length} onClick={() => setExpanded(previous => {
+          const next = new Set(previous);
+          for (const { id } of findings) {
+            if (allOpen) next.delete(id);
+            else next.add(id);
+          }
+          return next;
+        })}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+      </div>
+      {findings.map(({ row, id }) => {
+        const priority = priorityKey(row);
+        const criticality = typeof row.criticality === 'number' ? row.criticality : null;
+        const stripe = criticality == null ? border : criticality >= 4 ? theme.colors.critical ?? '#DB694F'
+          : criticality >= 2 ? theme.colors.warning ?? '#D99A39' : theme.colors.on_track ?? '#359D78';
+        const description = text(row.full_description) || text(row.description);
+        const details = detailFields.map(key => ({ key, items: values(key === "full_description" ? description : row[key]) })).filter(detail => detail.items.length);
+        const open = expanded.has(id);
+        return (
+          <article key={id} className="min-w-0 space-y-2 rounded-md border p-3" style={{ borderColor: border, borderLeft: `3px solid ${stripe}`, background: theme.colors.surface_secondary ?? '#F4F3F8' }}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs" style={{ color: muted }}>{[row.domain, row.category ?? row.exception_type].map(text).filter(Boolean).join(' · ')}</p>
+                <h3 className="break-words text-sm font-semibold">{text(row.activity_name)}</h3>
+                {text(row.source_finding_id) && <p className="break-all text-xs" style={{ color: muted }}>{text(row.source_finding_id)}</p>}
+              </div>
+              <StatusBadge theme={theme} status={priority === 'high' ? 'warning' : priority} label={text(row.priority_label) || label(priority)} />
+            </div>
+            {description && <p className="line-clamp-3 whitespace-pre-line break-words text-sm" style={{ color: muted }}>{formatReportNarrative(description)}</p>}
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <div><dt className="inline font-semibold">Criticality </dt><dd className="inline-flex items-center gap-1">
+                <span aria-hidden="true" className="inline-flex gap-0.5">
+                  {[1, 2, 3, 4, 5].map(level => <span key={level} className="h-2 w-2 rounded-sm" style={{ background: level <= (criticality ?? 0) ? stripe : border }} />)}
+                </span>
+                {criticality == null ? 'Unassessed' : `${criticality}/5${row.criticality_label ? ` · ${text(row.criticality_label)}` : ''}`}
+              </dd></div>
+              <div><dt className="inline font-semibold">Urgency </dt><dd className="inline">{text(row.urgency_label) || label(text(row.urgency)) || 'Not assessed'}</dd></div>
+              <div><dt className="inline font-semibold">Risk score </dt><dd className="inline">{row.risk_scoring_applicable === false ? 'N/A' : typeof row.risk_score === 'number' ? `${row.risk_score}/25` : 'Unassessed'}</dd></div>
+            </dl>
+            {details.length > 0 && <>
+              <button type="button" className="text-sm font-semibold underline" aria-expanded={open}
+                onClick={() => setExpanded(previous => {
+                  const next = new Set(previous);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })}>{open ? 'Hide details' : 'View details'}</button>
+              {open && <dl className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-2" style={{ borderColor: border }}>
+                {details.map(({ key, items }) => <div key={key} className="min-w-0 [overflow-wrap:anywhere]">
+                  <dt className="font-semibold">{DETAIL_LABELS[key]}</dt>
+                  <dd className="whitespace-pre-line" style={{ color: muted }}>{items.length === 1 ? formatReportNarrative(items[0]) :
+                    <ul className="list-disc pl-4">{items.map((item, index) => <li key={index}>{formatReportNarrative(item)}</li>)}</ul>}</dd>
+                </div>)}
+              </dl>}
+            </>}
+          </article>
+        );
+      })}
+      {!findings.length && <p className="py-3 text-sm" style={{ color: muted }}>{rows.length ? 'No findings match these filters.' : 'No findings recorded for this reporting update.'}</p>}
+    </div>
+  );
+}
