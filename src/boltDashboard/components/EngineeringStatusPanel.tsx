@@ -25,7 +25,24 @@ export const engineeringPanels = (content: Rec): Rec[] =>
 export const hasEngineeringSummaryCards = (content: Rec) =>
   engineeringPanels(content).some((panel) => panel.component_type !== "donut_chart");
 
-function StatusDonut({ theme, donut }: { theme: ThemeTokens; donut: Rec }) {
+/** The theme colour for a token named in the payload, or undefined when either is absent. */
+const suppliedColor = (theme: ThemeTokens, token: unknown) =>
+  text(token) ? theme.colors[`semantic_${token}`] ?? theme.colors[String(token)] : undefined;
+
+/** Status code -> colour, from the payload's status groups and their colour tokens. */
+function statusColors(theme: ThemeTokens, panels: Rec[]) {
+  const colors: Record<string, string | undefined> = {};
+  for (const panel of panels) {
+    for (const [group, token] of Object.entries(panel.semantic_color_tokens ?? {})) {
+      const codes = panel.grouping_rules?.[`${group}_codes`];
+      if (!Array.isArray(codes)) continue;
+      for (const code of codes) colors[String(code).trim().toUpperCase()] = semanticColor(theme, text(token));
+    }
+  }
+  return colors;
+}
+
+function StatusDonut({ theme, donut, colors }: { theme: ThemeTokens; donut: Rec; colors: Record<string, string | undefined> }) {
   const total = numberOf(donut.total_transmittals, donut.center_total, donut.center_metric?.value, donut.total_count);
   const planned = donut.planned_inner_ring ?? {};
   const data = records(donut.status_ring?.data).length ? records(donut.status_ring.data) : records(donut.data);
@@ -44,6 +61,12 @@ function StatusDonut({ theme, donut }: { theme: ThemeTokens; donut: Rec }) {
       remainderLabel="No recorded status"
       percentagePrecision={Math.max(0, Math.min(2, numberOf(donut.percentage_precision) ?? 0))}
       summary={text(donut.chart_summary_text)}
+      segmentGap={numberOf(donut.render_options?.segment_gap_px) ?? undefined}
+      suppliedColors={{
+        status: colors,
+        planned: suppliedColor(theme, donut.inner_ring?.color_token),
+        base: suppliedColor(theme, donut.outer_base_ring?.semantic_color),
+      }}
     />
   );
 }
@@ -137,7 +160,7 @@ export function EngineeringStatusPanel({ theme, content, renderOptions }: { them
   const dataDate = renderOptions?.show_reporting_date && text(content.data_date);
 
   const bodyOf = (panel: Rec): ReactNode => {
-    if (panel.component_type === "donut_chart") return <StatusDonut theme={theme} donut={panel} />;
+    if (panel.component_type === "donut_chart") return <StatusDonut theme={theme} donut={panel} colors={statusColors(theme, panels)} />;
     const summary = panel.component_type === "summary_card";
     if (!records(summary ? panel.metrics : panel.rows).length) {
       return <p className="text-[12px]" style={{ color: theme.colors.muted_text }}>Not reported</p>;

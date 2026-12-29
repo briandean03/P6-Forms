@@ -864,14 +864,11 @@ function donutStatusPalette(theme: ThemeTokens) {
   ];
 }
 
-// Status B is approved with comments, so it takes a lighter shade of A's green.
+// Status B is approved with comments, so it shares A's theme colour.
 // Matched by code: other donuts reuse the palette for unrelated categories.
 function approvedWithCommentsColor(theme: ThemeTokens, datum: ChartDatum, categoryField: string) {
-  if (String(datum.status_code ?? datum[categoryField] ?? "").trim().toUpperCase() !== "B") return undefined;
-  const green = donutStatusPalette(theme)[0];
-  if (!green || !/^#[0-9a-f]{6}$/i.test(green)) return green;
-  const lighten = (start: number) => Math.round(parseInt(green.slice(start, start + 2), 16) * 0.55 + 255 * 0.45);
-  return `rgb(${lighten(1)}, ${lighten(3)}, ${lighten(5)})`;
+  const code = String(datum.status_code ?? datum[categoryField] ?? "").trim().toUpperCase();
+  return code === "B" ? donutStatusPalette(theme)[0] : undefined;
 }
 
 export function DonutChart({
@@ -967,6 +964,12 @@ export function DonutChart({
   );
 }
 
+// Leaves the gap at the end of a segment without hiding very small ones.
+const segmentDash = (length: number, gap: number, circumference: number) => {
+  const drawn = length > gap * 2 ? length - gap : length;
+  return `${drawn} ${circumference - drawn}`;
+};
+
 // WGT-022/023/024 share the colors of the overall engineering donut.
 // Status arcs stack over the total ring, leaving the not-yet-submitted share.
 export function TransmittalDonutChart({
@@ -982,6 +985,8 @@ export function TransmittalDonutChart({
   percentagePrecision = 0,
   legendBelow = false,
   summary,
+  segmentGap = 2,
+  suppliedColors,
 }: {
   theme: ThemeTokens;
   data: ChartDatum[];
@@ -998,12 +1003,17 @@ export function TransmittalDonutChart({
   legendBelow?: boolean;
   /** Text alternative for the ring. */
   summary?: string;
+  /** Pixels between status segments. */
+  segmentGap?: number;
+  /** Colours resolved from the payload; anything absent keeps the shared palette. */
+  suppliedColors?: { status?: Record<string, string | undefined>; planned?: string; base?: string };
 }) {
   const submitted = data.reduce((a, d) => a + (typeof d[valueField] === "number" ? (d[valueField] as number) : 0), 0);
   const totalTransmittals = typeof centerMetric?.value === "number" ? centerMetric.value : submitted;
 
-  const baseRing = theme.colors.chart_gridline ?? "#ECEAF6";
-  const innerRing = theme.colors.planned ?? "#5741DF";
+  const baseRing = suppliedColors?.base ?? theme.colors.chart_gridline ?? "#ECEAF6";
+  const innerRing = suppliedColors?.planned ?? theme.colors.planned ?? "#5741DF";
+  const innerOpacity = suppliedColors?.planned ? 1 : 0.35;
   const palette = donutStatusPalette(theme);
   const statusColors = new Map(["A", "B", "C", "D", "UR"].map((status, index) =>
     [status, palette[index]] as const));
@@ -1014,16 +1024,18 @@ export function TransmittalDonutChart({
       label,
       value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
       missing: d[valueField] == null,
-      color: approvedWithCommentsColor(theme, d, categoryField) ?? statusColors.get(code) ?? semanticColor(theme, undefined),
+      color: suppliedColors?.status?.[code] ?? approvedWithCommentsColor(theme, d, categoryField) ?? statusColors.get(code) ?? semanticColor(theme, undefined),
     };
   });
 
   const R = 70;
   const C = 2 * Math.PI * R;
+  // Neighbouring statuses can share a colour, so a gap keeps them distinct.
+  const gap = (segmentGap * 160) / height;
   let acc = 0;
   const arcs = cats.map((cat) => {
     const frac = totalTransmittals > 0 ? cat.value / totalTransmittals : 0;
-    const arc = { ...cat, frac, dash: `${frac * C} ${C - frac * C}`, offset: -acc * C };
+    const arc = { ...cat, frac, dash: segmentDash(frac * C, gap, C), offset: -acc * C };
     acc += frac;
     return arc;
   });
@@ -1077,7 +1089,7 @@ export function TransmittalDonutChart({
               fill="none"
               stroke={innerRing}
               strokeWidth="10"
-              strokeOpacity={0.35}
+              strokeOpacity={innerOpacity}
               strokeDasharray={plannedDash}
             />
           </g>
@@ -1106,7 +1118,7 @@ export function TransmittalDonutChart({
         ))}
         {plannedCount != null && plannedFrac != null && (
           <span className="inline-flex items-center gap-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
-            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: innerRing, opacity: 0.35 }} />
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: innerRing, opacity: innerOpacity }} />
             <span className="truncate">{plannedLabel}</span>
             <span className="tabular-nums font-medium" style={{ color: theme.colors.text_primary }}>
               {plannedCount.toLocaleString(undefined, { maximumFractionDigits: 2 })}

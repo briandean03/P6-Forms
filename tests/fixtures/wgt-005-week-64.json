@@ -122,7 +122,12 @@
         "percentage_precision": 1,
         "show_percentages": true,
         "total_transmittals": 6299,
-        "chart_summary_text": "As of 6 December 2026, 6,299 engineering transmittals are recorded in the overall engineering population. Recorded status counts are 0 for status A, 3,238 for status B, 75 for status C, 275 for status D and 47 under review (UR). The remaining 2,664 transmittals carry no recorded approval status and are retained in the neutral base ring. Planned submissions to the data date total 5,435, equal to 86.3% of the overall population, with 3,611 submitted to date. 2,546 transmittals are overdue and not submitted."
+        "chart_summary_text": "As of 6 December 2026, 6,299 engineering transmittals are recorded in the overall engineering population. Recorded status counts are 0 for status A, 3,238 for status B, 75 for status C, 275 for status D and 47 under review (UR). The remaining 2,664 transmittals carry no recorded approval status and are retained in the neutral base ring. Planned submissions to the data date total 5,435, equal to 86.3% of the overall population, with 3,611 submitted to date. 2,546 transmittals are overdue and not submitted.",
+        "render_options": {
+          "legend_layout": "horizontal",
+          "segment_gap_px": 2,
+          "color_semantics": "status_neutral_distribution"
+        }
       },
       {
         "component_id": "engineering_submission_totals",

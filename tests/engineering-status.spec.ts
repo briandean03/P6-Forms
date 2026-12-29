@@ -19,7 +19,7 @@ async function open(page: Page, widgets: Widget[]) {
     if (table === 'p6_project_mapping') data = { schema_name: 'test_schema' }
     if (table === 'dbp6_0008_dashboard_structures') data = [{ ...base, id: 1, is_approved: true, created_at: '2026-12-06', dashboard_title: 'Layout', structure_version: '1', design_id: 'd1',
       structure_plan: { pages: [{ page_id: 'p', title: 'Progress', widgets: widgets.map((w, i) => ({ widget_id: w.id, display_order: i, grid: { column_span: 6 } })) }] } }]
-    if (table === 'dbp6_0008_dashboard_designs') data = [{ id: 1, design_id: 'd1', design_name: 't', design_version: '1', design_specification: { semantic_colors: { planned: { hex: '#5741DF' }, actual: { hex: '#359D78' }, critical: { hex: '#DB694F' }, overdue: { hex: '#DB694F' }, warning: { hex: '#D99A39' }, on_track: { hex: '#359D78' } }, color_tokens: { chart_neutral: { hex: '#8A8C98' } } } }]
+    if (table === 'dbp6_0008_dashboard_designs') data = [{ id: 1, design_id: 'd1', design_name: 't', design_version: '1', design_specification: { semantic_colors: { planned: { hex: '#5741DF' }, actual: { hex: '#359D78' }, critical: { hex: '#DB694F' }, overdue: { hex: '#DB694F' }, warning: { hex: '#D99A39' }, on_track: { hex: '#359D78' } }, color_tokens: { chart_neutral: { hex: '#8A8C98' }, primary_light: { hex: '#C5BDF5' }, neutral_light: { hex: '#ECEAF6' } } } }]
     if (table === 'dbp6_0008_dashboard_widgets') data = widgets.map((w, i) => ({ ...base, id: i, widget_record_id: `w${i}`, page_id: 'p', widget_order: i, widget_id: w.id, widget_type: w.type, widget_title: w.title, data_status: w.status ?? 'available', widget_ast: { ...w.ast, content: w.content } }))
     if (route.request().headers().accept?.includes('pgrst.object') && Array.isArray(data)) data = data[0] ?? null
     await route.fulfill({ json: data })
@@ -86,18 +86,33 @@ test('older WGT-005 payloads keep the donut, totals and table', async ({ page })
   await expect(card.getByText('No recorded status')).toHaveCount(0)
 })
 
-test('status B is a lighter green than A in every engineering donut', async ({ page }) => {
+const arcs = (page: Page, widget: Widget) => region(page, widget).locator('svg g').first().locator('circle').evaluateAll(circles => circles.map(circle => circle.getAttribute('stroke')))
+
+test('WGT-005 donut uses only the colours named in the report', async ({ page }) => {
+  await open(page, [engineering])
+  // A+B on_track, C+D critical, UR neutral.
+  expect(await arcs(page, engineering)).toEqual(['#359D78', '#359D78', '#DB694F', '#DB694F', '#8A8C98'])
+  const svg = region(page, engineering).getByRole('img')
+  await expect(svg.locator(':scope > circle')).toHaveAttribute('stroke', '#ECEAF6')
+  await expect(svg.locator('g').nth(1).locator('circle')).toHaveAttribute('stroke', '#C5BDF5')
+  // B and C are separated by the supplied gap.
+  const [drawn] = (await svg.locator('g').first().locator('circle').nth(1).getAttribute('stroke-dasharray'))!.split(' ').map(Number)
+  expect((3238 / 6299) * 2 * Math.PI * 70 - drawn).toBeCloseTo((2 * 160) / 250)
+})
+
+test('WGT-005 donut follows a colour change in the report', async ({ page }) => {
+  const ast = structuredClone(payload)
+  ast.content.components[2].semantic_color_tokens.resubmit = 'warning'
+  await open(page, [widgetOf(ast)])
+  expect((await arcs(page, engineering)).slice(2, 4)).toEqual(['#D99A39', '#D99A39'])
+})
+
+test('status B shares A\'s green in the other engineering donuts', async ({ page }) => {
   const data = [['A', 10], ['B', 20], ['C', 5], ['D', 3], ['UR', 2]].map(([status, count]) => ({ status, status_code: status, count }))
-  const ring = (id: string): Widget => ({ id, type: 'donut_chart', title: `Transmittals ${id}`, content: { data, status_ring: { data }, category_field: 'status', total_transmittals: 50, center_total: 50 } })
+  const rings = ['WGT-022', 'WGT-023', 'WGT-024'].map((id): Widget => ({ id, type: 'donut_chart', title: `Transmittals ${id}`, content: { data, status_ring: { data }, category_field: 'status', total_transmittals: 50, center_total: 50 } }))
   const quality: Widget = { id: 'WGT-060', type: 'donut_chart', title: 'QA/QC Status', content: { category_field: 'status_code', data: [{ status_code: 'OPN', count: 8 }, { status_code: 'CLS', count: 88 }] } }
-  const rings = ['WGT-022', 'WGT-023', 'WGT-024'].map(ring)
-  await open(page, [engineering, ...rings, quality])
-  const arcs = (widget: Widget) => region(page, widget).locator('svg g').first().locator('circle').evaluateAll(circles => circles.map(circle => circle.getAttribute('stroke')))
-  for (const widget of [engineering, ...rings]) {
-    const colors = await arcs(widget)
-    expect(colors.slice(0, 2), widget.id).toEqual(['#359D78', 'rgb(144, 201, 181)'])
-    expect(new Set(colors).size, widget.id).toBe(5)
-  }
+  await open(page, [...rings, quality])
+  for (const widget of rings) expect((await arcs(page, widget)).slice(0, 2), widget.id).toEqual(['#359D78', '#359D78'])
   // The second slice of an unrelated donut keeps its colour.
-  expect(await arcs(quality)).toEqual(['#359D78', '#DB694F'])
+  expect(await arcs(page, quality)).toEqual(['#359D78', '#DB694F'])
 })
