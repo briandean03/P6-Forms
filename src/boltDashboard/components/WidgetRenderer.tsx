@@ -11,7 +11,7 @@ import { reportPhotoCaption } from "@/lib/a3ReportPresentation";
 import { AlertTriangle } from "lucide-react";
 import { WidgetAst, WidgetRow } from "@/boltDashboard/api/dashboardApi";
 import { ThemeTokens, radius } from "@/boltDashboard/theme/designTheme";
-import { DataTable, StatusBadge, TableColumn, formatCellValue, WidgetCard } from "@/boltDashboard/components/widgetPrimitives";
+import { DataTable, SegmentedControl, StatusBadge, TableColumn, formatCellValue, WidgetCard } from "@/boltDashboard/components/widgetPrimitives";
 import {
   ChartSeries,
   ChartDatum,
@@ -22,6 +22,7 @@ import {
   LineChart,
   StackedBarChart,
 } from "@/boltDashboard/components/charts";
+import { CumulativeProgressTrend } from "@/boltDashboard/components/CumulativeProgressTrend";
 import { UnsupportedWidgetNotice } from "@/boltDashboard/components/UnsupportedWidgetNotice";
 import { NarrativeSummary } from "@/boltDashboard/components/NarrativeSummary";
 import { ExceptionTable } from "@/boltDashboard/components/ExceptionTable";
@@ -35,6 +36,8 @@ const TRANSMITTAL_TYPE_NAMES: Readonly<Record<string, string>> = {
   PRQ: "Prequalification", DWG: "Shop Drawings", MAT: "Material Submittals",
   MST: "Method Statements", UNASSIGNED: "Unassigned", TOTAL: "Total",
 };
+
+const NO_WIDGETS: WidgetRow[] = [];
 
 function nonemptyText(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;
@@ -340,6 +343,7 @@ export function WidgetRenderer({
   widget,
   placement,
   dataDate,
+  reportWeek,
   kpiSelection,
   onKpiSelectionChange,
   allWidgets,
@@ -348,6 +352,7 @@ export function WidgetRenderer({
   widget: WidgetRow;
   placement?: { column_span?: number };
   dataDate?: string;
+  reportWeek?: number | null;
   kpiSelection?: string[] | null;
   onKpiSelectionChange?: (kpis: string[]) => void;
   allWidgets?: WidgetRow[];
@@ -358,6 +363,10 @@ export function WidgetRenderer({
   const [wgt20Mode, setWgt20Mode] = useState<"planned" | "actual">("actual");
   const c = (wholeNumbers ? roundNumbersDeep(contentOf(ast)) : contentOf(ast)) as Rec;
   const type = widget.widget_type;
+  // Keyed to the widget, not its JSON, so every WGT-008 payload gets the switch.
+  const progressTrend = widget.widget_id === "WGT-008" ? (
+    <CumulativeProgressTrend theme={theme} content={c} series={seriesOf(c)} widgets={allWidgets ?? NO_WIDGETS} dataDate={dataDate} reportWeek={reportWeek} />
+  ) : null;
   const isKpiWidget =
     widget.widget_id === "WGT-038" || widget.widget_id === "WGT-039" || widget.widget_id === "WGT-040";
   const span = preferredWidgetSpan(widget, placement?.column_span);
@@ -1088,30 +1097,6 @@ export function WidgetRenderer({
             : typeof plannedCard?.value === "number" && typeof actualCard?.value === "number"
               ? (actualCard.value as number) - (plannedCard.value as number)
               : null;
-        // Use report snapshots at the last available week of each month.
-        const wgt9 = (allWidgets ?? []).find(w => w.widget_id === "WGT-009");
-        const wgt9c = (wgt9?.widget_ast.content ?? {}) as Rec;
-        const weeklyRows = Array.isArray(wgt9c.data) ? wgt9c.data as Rec[] : [];
-        const cutoff = String(c.data_date ?? dataDate ?? "").slice(0, 10);
-        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const months = new Map<string, Rec>();
-        for (const row of weeklyRows) {
-          const end = String(row.period_end ?? "").slice(0, 10);
-          if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(end) || (cutoff && end > cutoff)) continue;
-          const month = end.slice(0, 7);
-          if (end >= (months.get(month)?.period_end ?? "")) {
-            months.set(month, {
-              ...row,
-              period_end: end,
-              month_label: `${monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`,
-            });
-          }
-        }
-        const monthly = [...months.values()].sort((a, b) => a.period_end.localeCompare(b.period_end));
-        const monthlySeries = [
-          { ...seriesOf(wgt9c).find(s => s.value_field === "planned_pp"), value_field: "planned_cumulative_pp", name: "Cumulative Planned Progress", semantic_series: "planned" },
-          { ...seriesOf(wgt9c).find(s => s.value_field === "actual_pp"), value_field: "actual_cumulative_pp", name: "Cumulative Actual Progress", semantic_series: "actual" },
-        ].filter(series => monthly.some(row => Number.isFinite(row[series.value_field])));
         body = (
           <div>
             <div
@@ -1153,26 +1138,7 @@ export function WidgetRenderer({
                 </span>
               </div>
             </div>
-            {monthlySeries.length > 0 ? (
-              <div className="mt-5">
-                <p className="text-[12px] font-semibold mb-2" style={{ color: theme.colors.text_secondary }}>
-                  Cumulative progress by month
-                </p>
-                <LineChart
-                  theme={theme}
-                  data={monthly as ChartDatum[]}
-                  series={monthlySeries}
-                  categoryField="period_end"
-                  categoryLabelField="month_label"
-                  showPointLabels
-                  showDots={false}
-                  pointLabelSize={10}
-                  defaultBefore={3}
-                  defaultAfter={1}
-                  dataDate={dataDate}
-                />
-              </div>
-            ) : null}
+            {progressTrend}
             <Observations theme={theme} notes={Array.isArray(c.notes) ? (c.notes as string[]) : []} />
           </div>
         );
@@ -1577,6 +1543,15 @@ export function WidgetRenderer({
       // WGT-009 renders as a smooth curve (no dots), clamped to 8 weeks before /
       // 4 after the data date (default 3 / 1).
       const isWgt9 = widget.widget_id === "WGT-009";
+      if (progressTrend) {
+        body = (
+          <div className="min-w-0">
+            {progressTrend}
+            <Observations theme={theme} notes={Array.isArray(c.observations) ? (c.observations as string[]) : []} />
+          </div>
+        );
+        break;
+      }
       body = series.length ? (
         <div className="min-w-0">
           <LineChart
@@ -1584,7 +1559,7 @@ export function WidgetRenderer({
             data={data}
             series={series}
             categoryField={isWgt9 ? "period_end" : cat}
-            showPointLabels={widget.widget_id === "WGT-008" || isWgt9}
+            showPointLabels={isWgt9}
             height={widget.widget_id === "WGT-033" ? 180 : undefined}
             wholeNumbers={widget.widget_id === "WGT-033"}
             showDots={!isWgt9}
@@ -1924,28 +1899,16 @@ export function WidgetRenderer({
           : null;
       const wgt20Toggle =
         widget.widget_id === "WGT-020" ? (
-          <div className="mb-3 inline-flex items-center rounded-full border p-0.5" style={{ borderColor: theme.colors.subtle_border ?? "#D9D6E8", background: theme.colors.surface_secondary ?? "#F4F3F8" }}>
-            {(["planned", "actual"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setWgt20Mode(m)}
-                className="px-3.5 py-1.5 text-[12px] font-semibold rounded-full transition-colors"
-                style={{
-                  background: wgt20Mode === m ? theme.colors.surface_primary ?? "#FFFFFF" : "transparent",
-                  color:
-                    wgt20Mode === m
-                      ? m === "planned"
-                        ? theme.colors.planned ?? "#5741DF"
-                        : theme.colors.success ?? "#359D78"
-                      : theme.colors.text_secondary,
-                  cursor: "pointer",
-                }}
-              >
-                {m === "planned" ? "Planned %" : "Actual %"}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            theme={theme}
+            label="Activity progress values"
+            value={wgt20Mode}
+            onChange={setWgt20Mode}
+            options={[
+              { value: "planned", label: "Planned %" },
+              { value: "actual", label: "Actual %", activeColor: theme.colors.success ?? "#359D78" },
+            ]}
+          />
         ) : null;
       // WGT-035 names its columns header/column_id/value_field instead of
       // label/key; normalize so the generic table can read them.
@@ -2037,6 +2000,9 @@ export function WidgetRenderer({
       body = <UnsupportedWidgetNotice theme={theme} widgetType={type} />;
       break;
   }
+
+  // Card groups in any other shape keep their generic body plus the trend.
+  if (progressTrend && type !== "line_chart" && !Array.isArray(c.cards)) body = <>{body}{progressTrend}</>;
 
   if (body === null) {
     body = <UnsupportedWidgetNotice theme={theme} widgetType={type} reason="The widget structure could not be rendered from the supplied AST." />;

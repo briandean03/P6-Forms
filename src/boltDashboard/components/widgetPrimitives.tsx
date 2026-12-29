@@ -393,3 +393,32 @@ export function DataTable({
     </div>
   );
 }
+
+export function SegmentedControl<T extends string>({ theme, label, value, options, onChange }: {
+  theme: ThemeTokens;
+  label: string;
+  value: T;
+  options: { value: T; label: string; activeColor?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="mb-3 inline-flex items-center rounded-full border p-0.5" style={{ borderColor: theme.colors.subtle_border ?? "#D9D6E8", background: theme.colors.surface_secondary ?? "#F4F3F8" }}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className="px-3.5 py-1.5 text-[12px] font-semibold rounded-full transition-colors"
+          style={{
+            background: value === option.value ? theme.colors.surface_primary ?? "#FFFFFF" : "transparent",
+            color: value === option.value ? option.activeColor ?? theme.colors.planned ?? "#5741DF" : theme.colors.text_secondary,
+            cursor: "pointer",
+          }}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}

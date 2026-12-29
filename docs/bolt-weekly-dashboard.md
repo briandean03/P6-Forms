@@ -67,6 +67,12 @@ Week selection also handles regenerated structures: one selector entry per repor
 
 WGT-020 always hides activities that do not repeat across at least two distinct physical floors, before trade groups are constructed. This is a frontend rule for all weeks and both progress modes, including printing; stored rows are unchanged. Zero-percent progress and unresolved source conflicts still count as presence. The `All` bucket is not a physical floor. Older report shapes without a floor map use their generated `level_count`. Empty trade groups disappear.
 
+## WGT-008 cumulative progress timeline
+
+WGT-008 always shows a Weekly / Monthly switch (Monthly by default). It is keyed to the widget ID and needs no interaction settings in the JSON. Points are the cumulative snapshots the report supplies: `planned_cumulative_pp` and `actual_cumulative_pp` from the widget's own `content.data`, or from WGT-009's `content.data` when WGT-008 contains only cards. Increments are never summed.
+
+The slider reaches the last period supplied. Actuals after the data date are always blank. If no future planned values are supplied, the axis extends with blank periods to the finish in WGT-002's `duration_bar.end_marker_label`, or else WGT-003's `forecast_completion_date`. If the report has neither, the slider ends at the last supplied row. To draw the planned curve beyond the data date, the report generator must include future WGT-009 rows with `period_end`, `week_num` and `planned_cumulative_pp`.
+
 ## Bolt layout parity
 
 The uploaded Bolt export is the presentation reference across all dashboard sections. `src/boltDashboard/theme/boltWidgetWidths.ts` records the effective 12-column widths of all 49 widgets in that reference, combining its renderer overrides with its reporting structure. Known widgets use this profile instead of regenerated JSON widths or automatic expansion. For example, WGT-009/010 share a row, WGT-013/014 share the next row, WGT-018 is full width, and WGT-031 is full width above paired WGT-032/033. This profile contains no project, report or structure identifiers. Selected-project data, week loading and layout page placement remain dynamic.

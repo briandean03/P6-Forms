@@ -432,6 +432,7 @@ export default function Dashboard({ schemaName, projectTextId, project }: { sche
                             widget={w}
                             columnSpan={spans[widgetIndex]}
                             dataDate={structure?.data_date}
+                            reportWeek={structure?.week_num}
                             kpiSelection={kpiSelection}
                             onKpiSelectionChange={setPersistedKpiSelection}
                           />

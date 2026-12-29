@@ -97,6 +97,8 @@ export function LineChart({
   maxBefore,
   maxAfter,
   dataDate,
+  valueCap,
+  snapshots = false,
 }: {
   theme: ThemeTokens;
   data: ChartDatum[];
@@ -113,6 +115,13 @@ export function LineChart({
   maxBefore?: number;
   maxAfter?: number;
   dataDate?: string;
+  /** Highest axis value unless the data itself exceeds it, e.g. 100 for percentages. */
+  valueCap?: number;
+  /**
+   * For series that stop part-way: hover targets fill the visible range, a lone
+   * value is drawn as a dot, and the lower line's labels sit below it.
+   */
+  snapshots?: boolean;
 }) {
   const uid = useId();
   const [hover, setHover] = useState<{ x: number; y: number; lines: string[] } | null>(null);
@@ -163,7 +172,8 @@ export function LineChart({
         const v = typeof d[s.value_field] === "number" ? (d[s.value_field] as number) : null;
         if (v != null && v > max) max = v;
       }
-    const yMax = niceMax(max * 1.08);
+    const nice = niceMax(max * 1.08);
+    const yMax = valueCap != null && max <= valueCap ? Math.min(nice, valueCap) : nice;
     const pts = view.map((d, i) => {
       const x = M.left + (i / Math.max(1, view.length - 1)) * (W - M.left - M.right);
       const seriesVals: Record<string, number | null> = {};
@@ -182,9 +192,10 @@ export function LineChart({
       })
       .filter((_, i) => i % labelEvery === 0);
     return { pts, yMax, xLabels };
-  }, [view, series, categoryField, categoryLabelField, H, M.left, M.right, M.top, M.bottom]);
+  }, [view, series, categoryField, categoryLabelField, valueCap, H, M.left, M.right, M.top, M.bottom]);
 
   const gridlines = 4;
+  const hoverCount = snapshots ? view.length : data.length;
 
   return (
     <div className="relative min-w-0" ref={inViewRef}>
@@ -232,7 +243,7 @@ export function LineChart({
         )}
         {series.map((s) => {
           const color = semanticColor(theme, s.semantic_series ?? s.color_token);
-          const segments = splitOnNull(pts, s.value_field);
+          const segments = splitOnNull(pts, s.value_field, snapshots ? 1 : 2);
           const gradId = `${uid}-grad-${s.value_field}`.replace(/:/g, "");
           const labelEvery = Math.max(1, Math.ceil(view.length / 30));
           return (
@@ -245,7 +256,7 @@ export function LineChart({
               </defs>
               {segments.map((seg, si) => {
                 const path = smoothPath(seg, s.value_field);
-                if (!path) return null;
+                if (!path && !snapshots) return null;
                 const first = seg[0];
                 const last = seg[seg.length - 1];
                 const baseY = H - M.bottom;
@@ -270,6 +281,7 @@ export function LineChart({
                     {seg.map((p, pi) => {
                       const py = p.y[s.value_field] as number;
                       const v = p.raw[s.value_field];
+                      const below = snapshots && Object.values(p.y).some((y) => y != null && y < py) && py + 13 < baseY;
                       const anchor = p.x < 56 ? "start" : p.x > W - 56 ? "end" : "middle";
                       return (
                         <g
@@ -277,11 +289,11 @@ export function LineChart({
                           className={inView ? "chart-fill-enter" : undefined}
                           style={{ opacity: inView ? undefined : 0 }}
                         >
-                          {showDots && <circle cx={p.x} cy={py} r={view.length > 40 ? 1.5 : 3} fill={color} />}
+                          {(showDots || seg.length === 1) && <circle cx={p.x} cy={py} r={view.length > 40 ? 1.5 : 3} fill={color} />}
                           {showPointLabels && pi % labelEvery === 0 && typeof v === "number" && (
                             <text
                               x={p.x}
-                              y={py - 7}
+                              y={below ? py + 13 : py - 7}
                               textAnchor={anchor}
                               fontSize={pointLabelSize}
                               fontWeight={600}
@@ -302,15 +314,16 @@ export function LineChart({
         {pts.map((p, i) => (
           <rect
             key={i}
-            x={p.x - (W - M.left - M.right) / Math.max(1, data.length * 2)}
+            x={p.x - (W - M.left - M.right) / Math.max(1, hoverCount * 2)}
             y={M.top}
-            width={(W - M.left - M.right) / Math.max(1, data.length)}
+            width={(W - M.left - M.right) / Math.max(1, hoverCount)}
             height={H - M.top - M.bottom}
             fill="transparent"
             onMouseEnter={() =>
               setHover({
                 x: p.x,
-                y: Math.min(...Object.values(p.y).filter((v): v is number => v != null)),
+                // Blank periods have no point to sit above; use the plot floor.
+                y: Math.min(H - M.bottom, ...Object.values(p.y).filter((v): v is number => v != null)),
                 lines: [
                   String(p.raw[categoryField] ?? p.raw.period_end ?? ""),
                   ...series.map((s) => {
@@ -362,7 +375,7 @@ function smoothPath(seg: { x: number; y: Record<string, number | null>; raw: Cha
   return d;
 }
 
-function splitOnNull(pts: { x: number; y: Record<string, number | null>; raw: ChartDatum }[], field: string) {
+function splitOnNull(pts: { x: number; y: Record<string, number | null>; raw: ChartDatum }[], field: string, minPoints = 2) {
   const segs: { x: number; y: Record<string, number | null>; raw: ChartDatum }[][] = [[]];
   for (const p of pts) {
     if (p.y[field] == null) {
@@ -371,7 +384,7 @@ function splitOnNull(pts: { x: number; y: Record<string, number | null>; raw: Ch
       segs[segs.length - 1].push(p);
     }
   }
-  return segs.filter((s) => s.length > 1);
+  return segs.filter((s) => s.length >= minPoints);
 }
 
 function fmtBarValue(v: number, whole = false): string {
