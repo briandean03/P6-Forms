@@ -71,7 +71,11 @@ WGT-020 always hides activities that do not repeat across at least two distinct 
 
 WGT-008 always shows a Weekly / Monthly switch (Monthly by default). It is keyed to the widget ID and needs no interaction settings in the JSON. Points are the cumulative snapshots the report supplies: `planned_cumulative_pp` and `actual_cumulative_pp` from the widget's own `content.data`, or from WGT-009's `content.data` when WGT-008 contains only cards. Increments are never summed.
 
-The slider reaches the last period supplied. Actuals after the data date are always blank. If no future planned values are supplied, the axis extends with blank periods to the finish in WGT-002's `duration_bar.end_marker_label`, or else WGT-003's `forecast_completion_date`. If the report has neither, the slider ends at the last supplied row. To draw the planned curve beyond the data date, the report generator must include future WGT-009 rows with `period_end`, `week_num` and `planned_cumulative_pp`.
+The slider reaches the last period supplied. Actuals after the data date are always blank. If no future planned values are supplied, the axis extends with blank periods to the finish in WGT-002 (`project_end_date`, or `duration_bar.end_marker_label` in older reports), or else WGT-003's `forecast_completion_date`. If the report has neither, the slider ends at the last supplied row. To draw the planned curve beyond the data date, the report generator must include future WGT-009 rows with `period_end`, `week_num` and `planned_cumulative_pp`.
+
+## WGT-002 overall progress
+
+Current reports send three cards in `content.kpis`: planned, actual and `project_duration`. Each progress card carries its own variance, weekly change and previous-week comparison. The online card follows `content.layout.rows`, and the duration bar uses the heading, colours and date formats in `duration_bar`. The A3 views read the same data through `src/lib/overallProgress.ts`. Older `components[]` and segment-based reports still render as before.
 
 ## Bolt layout parity
 

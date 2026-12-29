@@ -33,7 +33,7 @@ function scheduleEnd(widgets: WidgetRow[]): string | null {
     const content = (widgets.find(widget => widget.widget_id === id)?.widget_ast.content ?? {}) as Rec;
     return [content.source, content.components, content.kpis, content.items, content.cards].flatMap(list => Array.isArray(list) ? list as Rec[] : []);
   };
-  const finish = items("WGT-002").map(item => dateInLabel(item?.duration_bar?.end_marker_label)).find(Boolean);
+  const finish = items("WGT-002").map(item => isoDate(item?.project_end_date) ?? dateInLabel(item?.duration_bar?.end_marker_label)).find(Boolean);
   const forecast = items("WGT-003").find(item => [item?.key, item?.component_id, item?.card_id].includes("forecast_completion_date"));
   return finish ?? dateInLabel(forecast?.value ?? forecast?.display_value);
 }

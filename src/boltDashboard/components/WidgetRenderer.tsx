@@ -23,6 +23,8 @@ import {
   StackedBarChart,
 } from "@/boltDashboard/components/charts";
 import { CumulativeProgressTrend } from "@/boltDashboard/components/CumulativeProgressTrend";
+import { OverallProgressPanel } from "@/boltDashboard/components/OverallProgressPanel";
+import { isSelfContainedProgress } from "@/lib/overallProgress";
 import { UnsupportedWidgetNotice } from "@/boltDashboard/components/UnsupportedWidgetNotice";
 import { NarrativeSummary } from "@/boltDashboard/components/NarrativeSummary";
 import { ExceptionTable } from "@/boltDashboard/components/ExceptionTable";
@@ -806,7 +808,18 @@ export function WidgetRenderer({
         );
         break;
       }
-      // WGT-002 ships two shapes over successive updates: kpis[] keyed by
+      // Current WGT-002 shape: three cards, each carrying its own variance,
+      // previous-week comparison and layout position.
+      if (widget.widget_id === "WGT-002" && isSelfContainedProgress(c)) {
+        body = (
+          <div>
+            <OverallProgressPanel theme={theme} content={c} />
+            <Observations theme={theme} notes={Array.isArray(c.observations) ? (c.observations as string[]) : []} />
+          </div>
+        );
+        break;
+      }
+      // Older updates ship WGT-002 in two shapes: kpis[] keyed by
       // `key` and components[] keyed by component_id. Render both. Cards are
       // grouped into planned-vs-actual pairs on violet/green tinted panels;
       // the standalone variance card is folded into the cumulative pair.

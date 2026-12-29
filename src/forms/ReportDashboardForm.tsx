@@ -4,6 +4,7 @@ import type { ProjectData, Trades } from '@/types/database'
 import { dashboardStorageKey, defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf } from '@/boltDashboard/utils/storedSelection'
 import { orderReportPhases, REPORT_PHASE_NAMES } from '@/lib/reportPhases'
 import { a3MockupWidgetIds, criticalActivityMetric, engineeringTileCounts, engineeringTransmittalTypes, findMetric, qualityTileCounts, isAiGeneratedWidget, isUnassignedA3Label, numeric, reportingWeek, reportPhotoCaption, widgetMetrics, withoutUnassignedA3Entries, type Metric } from '@/lib/a3ReportPresentation'
+import { withSeparateProgressCards } from '@/lib/overallProgress'
 import { isDashboardWidgetVisible, visibleDashboardRegions } from '@/lib/dashboardVisibility'
 import { useState, useEffect, useMemo, useRef, useCallback, memo, createContext, useContext, type Dispatch, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
@@ -2942,7 +2943,7 @@ function ExecutiveOverviewPage({
   }
 
   // ── WGT-002 progress ─────────────────────────────────────────────────────────
-  const progItems = itemsOf(wgt002)
+  const progItems = wgt002 ? itemsOf({ ...wgt002, widget_ast: { content: withSeparateProgressCards(getContent(wgt002.widget_ast ?? {})) } }) : []
   const pPlanned  = progItems.find(x => x.key === 'overall_planned_progress')  ?? progItems[0] ?? {}
   const pActual   = progItems.find(x => x.key === 'overall_actual_progress')   ?? progItems[1] ?? {}
   const pVar      = progItems.find(x => x.key === 'progress_variance')         ?? progItems[2] ?? {}
@@ -4611,7 +4612,8 @@ function A3Widget({ widget, region }: { widget: DashboardWidget; region?: A3Regi
   }
 
   if (widget.widget_id === 'WGT-002') {
-    const items = (c.components ?? c.kpis ?? c.items ?? []) as Record<string, unknown>[]
+    const progress = withSeparateProgressCards(c)
+    const items = (progress.components ?? progress.kpis ?? progress.items ?? []) as Record<string, unknown>[]
     const find = (...keys: string[]) => items.find(item => keys.includes(String(item.component_id ?? item.key)))
     const planned = find('cumulative_planned_progress', 'overall_planned_progress')
     const actual = find('cumulative_actual_progress', 'overall_actual_progress')
@@ -4896,7 +4898,7 @@ const A3_MOCK_COLORS = {
 function A3OverallProgress({ progress, schedule, project, dataDate }: {
   progress?: DashboardWidget; schedule?: DashboardWidget; project: A3ProjectInfo; dataDate: string
 }) {
-  const metrics = widgetMetrics(widgetContent(progress))
+  const metrics = widgetMetrics(withSeparateProgressCards(widgetContent(progress)))
   const planned = findMetric(metrics, /cumulative_planned_progress|overall_planned_progress/)
   const actual = findMetric(metrics, /cumulative_actual_progress|overall_actual_progress/)
   const variance = findMetric(metrics, /planned_vs_actual_variance|progress_variance/)

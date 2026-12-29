@@ -1,0 +1,30 @@
+{
+  "type": "kpi_group", "title": "Overall Progress", "widget_id": "WGT-002", "data_status": "available",
+  "content": {
+    "kpis": [
+      { "key": "cumulative_planned_progress", "unit": "%", "label": "Cumulative Planned Progress", "value": 43.0254, "status": null, "variance": null, "data_type": "percentage", "display_value": "43.03%", "reporting_date": "2026-12-06", "semantic_series": "planned", "supporting_text": "Planned progress advanced by 0.68 pp during the reporting week.", "comparison_label": "Previous reporting week (Wk 63, ending 2026-11-29)", "comparison_value": 42.3438, "change_display_value": "+0.68 pp", "comparison_display_value": "42.34%", "change_since_previous_week_pp": 0.6816 },
+      { "key": "cumulative_actual_progress", "unit": "%", "label": "Cumulative Actual Progress", "value": 37.0547, "status": "behind", "variance": -5.9707, "data_type": "percentage", "status_label": "Behind plan", "display_value": "37.05%", "variance_unit": "pp", "reporting_date": "2026-12-06", "semantic_series": "actual", "supporting_text": "The reporting week earned 0.47 pp of actual progress against 0.68 pp planned.", "comparison_label": "Previous reporting week (Wk 63, ending 2026-11-29)", "comparison_value": 36.5835, "variance_reference": "current cumulative planned progress", "change_display_value": "+0.47 pp", "variance_display_value": "-5.97 pp", "comparison_display_value": "36.58%", "change_since_previous_week_pp": 0.4712 },
+      { "key": "project_duration", "unit": "days", "label": "Project Duration", "data_date": "2026-12-06", "data_type": "duration",
+        "duration_bar": {
+          "track": { "height_px": 12, "width_percent": 100, "background_color": "surface_secondary", "border_radius_px": 999 },
+          "heading": { "label": "PROJECT DURATION", "format": "{elapsed_duration_days} OF {total_duration_days} DAYS ELAPSED", "enabled": true, "text_transform": "uppercase" },
+          "full_width": true,
+          "date_labels": {
+            "start": { "format": "DD MMM YYYY", "alignment": "left", "value_field": "project_start_date" },
+            "finish": { "format": "DD MMM YYYY", "prefix": "Finish ", "alignment": "right", "value_field": "project_end_date" },
+            "current": { "format": "DD MMM YYYY", "prefix": "As of ", "alignment": "at_elapsed_boundary", "value_field": "data_date" },
+            "enabled": true, "position": "below_bar"
+          },
+          "elapsed_label": "Elapsed", "elapsed_percent": 59.375,
+          "elapsed_segment": { "color": "#C87861", "label": "Elapsed", "enabled": true, "width_field": "elapsed_duration_percent", "border_radius_px": 999 },
+          "remaining_label": "Remaining", "remaining_percent": 40.625,
+          "remaining_segment": { "color": "surface_secondary", "label": "Remaining", "enabled": true, "width_field": "remaining_duration_percent" }
+        },
+        "display_value": "570 of 960 days elapsed", "supporting_text": "Duration measured to the 2026-12-06 Data Date against the planned project completion date.",
+        "project_end_date": "2027-12-31", "overdue_applicable": false, "project_start_date": "2025-05-15", "total_duration_days": 960, "elapsed_duration_days": 570, "overdue_duration_days": 0, "remaining_duration_days": 390,
+        "elapsed_duration_percent": 59.375, "remaining_duration_percent": 40.625, "elapsed_duration_display_value": "59.4%", "remaining_duration_display_value": "40.6%" }
+    ],
+    "layout": { "rows": [ { "row": 1, "cards": ["cumulative_planned_progress", "cumulative_actual_progress"] }, { "row": 2, "cards": ["project_duration"], "spans_full_internal_width": true } ] },
+    "observations": ["Cumulative actual progress of 37.05% is 5.97 pp behind cumulative planned progress of 43.03% at the 2026-12-06 Data Date."]
+  }
+}
