@@ -1886,7 +1886,7 @@ export function WidgetRenderer({
               const flatten = (r: Rec, i: number): Rec => {
                 const out: Rec = {
                   row_id: r.row_id,
-                  area_type: r.area_type,
+                  area_type: r.area_type ?? r.dgt_area_type,
                   serial_no: r.serial_no ?? i + 1,
                   activity_name:
                     r.row_status === "conflict" ? `⚠ ${String(r.activity_name ?? "")}` : String(r.activity_name ?? ""),
@@ -1953,7 +1953,8 @@ export function WidgetRenderer({
           ? [{ key: "level", label: "Level" }, { key: "area_type", label: "Area Type" }]
           : [{ key: "area_type", label: "Area Type" }];
         columns = columns.filter(col => !extraColumns.some(extra => extra.key === col.key)
-          && (widget.widget_id !== "WGT-020" || col.key !== "trade_label"));
+          && (widget.widget_id !== "WGT-020" || col.key !== "trade_label")
+          && (wgt20Rows === null || col.key !== "dgt_area_type"));
         const activityIndex = columns.findIndex(col => col.key === "activity_name"
           || /^(activity name|activity|milestone name|milestone)$/i.test(col.label));
         columns.splice(activityIndex < 0 ? columns.length : activityIndex + 1, 0, ...extraColumns);
