@@ -864,6 +864,16 @@ function donutStatusPalette(theme: ThemeTokens) {
   ];
 }
 
+// Status B is approved with comments, so it takes a lighter shade of A's green.
+// Matched by code: other donuts reuse the palette for unrelated categories.
+function approvedWithCommentsColor(theme: ThemeTokens, datum: ChartDatum, categoryField: string) {
+  if (String(datum.status_code ?? datum[categoryField] ?? "").trim().toUpperCase() !== "B") return undefined;
+  const green = donutStatusPalette(theme)[0];
+  if (!green || !/^#[0-9a-f]{6}$/i.test(green)) return green;
+  const lighten = (start: number) => Math.round(parseInt(green.slice(start, start + 2), 16) * 0.55 + 255 * 0.45);
+  return `rgb(${lighten(1)}, ${lighten(3)}, ${lighten(5)})`;
+}
+
 export function DonutChart({
   theme,
   data,
@@ -898,7 +908,7 @@ export function DonutChart({
     const v = typeof d[valueField] === "number" ? (d[valueField] as number) : 0;
     const frac = total > 0 ? v / total : 0;
     const arc = {
-      color: palette[i % palette.length],
+      color: approvedWithCommentsColor(theme, d, categoryField) ?? palette[i % palette.length],
       dash: `${frac * C} ${C - frac * C}`,
       offset: -acc * C,
       label: String(d[categoryField] ?? ""),
@@ -1004,7 +1014,7 @@ export function TransmittalDonutChart({
       label,
       value: typeof d[valueField] === "number" ? (d[valueField] as number) : 0,
       missing: d[valueField] == null,
-      color: statusColors.get(code) ?? semanticColor(theme, undefined),
+      color: approvedWithCommentsColor(theme, d, categoryField) ?? statusColors.get(code) ?? semanticColor(theme, undefined),
     };
   });
 
