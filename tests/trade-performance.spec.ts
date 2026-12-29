@@ -93,6 +93,17 @@ test('WGT-014 tolerance slider reclassifies trades without changing the data', a
   await expect(slider(page)).toHaveValue('0.5')
 })
 
+test('WGT-014 starts with four trades and remembers a changed selection', async ({ page }) => {
+  await open(page, [phases, gantt])
+  const card = region(page, gantt)
+  const shown = () => card.locator('[data-trade]').evaluateAll(rows => rows.map(item => item.getAttribute('data-trade')))
+  expect(await shown()).toEqual(['ST', 'MS', 'PL', 'PS'])
+  await expect(card.getByRole('button', { pressed: true })).toHaveCount(4)
+  await card.getByRole('button', { name: 'Electrical Works' }).click()
+  await page.reload()
+  await expect(card.locator('[data-trade]')).toHaveCount(5)
+})
+
 test('WGT-014 marks missing percentages and keeps zeros', async ({ page }) => {
   const ast = structuredClone(payload)
   const trade = (code: string) => ast.content.data.find((item: { trade_code: string }) => item.trade_code === code)
@@ -100,6 +111,7 @@ test('WGT-014 marks missing percentages and keeps zeros', async ({ page }) => {
   trade('EL').trade_cumulative_planned_percent_complete = 140
   trade('MS').trade_cumulative_actual_percent_complete = trade('MS').trade_cumulative_planned_percent_complete = 0
   await open(page, [phases, widgetOf(ast)])
+  await region(page, gantt).getByRole('button', { name: 'Electrical Works' }).click()
   await expect(row(page, 'ST')).toContainText('Actual: —')
   await expect(row(page, 'ST')).toContainText('Unavailable—')
   await expect(row(page, 'EL')).toContainText('Unavailable—')

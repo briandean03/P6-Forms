@@ -62,6 +62,9 @@ const region = (page: Page, widget: Widget) => page.getByRole('region', { name: 
 for (const [size, width] of [['desktop', 1920], ['mobile', 390]] as const) test(`compact layout: ${size}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 })
   await open(page, [schedule, narrative, phases, gantt])
+  // Four trades show by default; select them all so the Gantt is the taller card.
+  const unselected = region(page, gantt).getByRole('button', { pressed: false })
+  while (await unselected.count()) await unselected.first().click()
   const phase = (await region(page, phases).boundingBox())!, trade = (await region(page, gantt).boundingBox())!
   const note = (await region(page, phases).getByText(/^Partial data/).boundingBox())!, table = (await region(page, phases).locator('table').boundingBox())!
   expect(note.y - (table.y + table.height)).toBeLessThan(24)

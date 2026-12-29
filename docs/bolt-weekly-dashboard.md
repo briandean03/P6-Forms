@@ -87,7 +87,7 @@ Payloads with summary cards render the donut, submission totals and status by ty
 
 ## WGT-014 trade performance
 
-When `render_options.trade_progress_display` and `trade_performance_status` are enabled, each trade shows its planned and actual percentages, a performance pill and the variance (actual minus planned, in percentage points). The tolerance slider reclassifies the pills in the browser only: it is never saved, and it does not change the dates, bars or percentages. Labels, colours, limits and the default tolerance come from the payload. Payloads without these options keep the plain Gantt.
+When `render_options.trade_progress_display` and `trade_performance_status` are enabled, each trade shows its planned and actual percentages, a performance pill and the variance (actual minus planned, in percentage points). The tolerance slider reclassifies the pills in the browser only: it is never saved, and it does not change the dates, bars or percentages. Labels, colours, limits and the default tolerance come from the payload. Payloads without these options keep the plain Gantt. Four trades are selected by default; a reader's own selection is remembered in their browser.
 
 ## Card heights
 

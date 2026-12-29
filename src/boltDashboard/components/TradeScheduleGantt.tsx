@@ -122,6 +122,9 @@ function PerformanceStatus({ theme, row, performance, tolerance, percentFormat }
   );
 }
 
+// Trades selected until the reader picks their own.
+const DEFAULT_TRADE_COUNT = 4;
+
 export function TradeScheduleGantt({ theme, c, renderOptions, hideUnassigned }: { theme: ThemeTokens; c: Rec; renderOptions?: Rec; hideUnassigned: boolean }) {
   const storageKey = `${useDashboardStorage()}:trades`;
   const [selectedTrades, setSelectedTrades] = useState<string[] | null>(() => readStoredStrings(storageKey));
@@ -141,8 +144,9 @@ export function TradeScheduleGantt({ theme, c, renderOptions, hideUnassigned }: 
 
   const allTrades = Array.from(new Set(data.map((row) => tradeCodeOf(row)))).filter(Boolean);
   const storedTrades = selectedTrades?.filter((code) => allTrades.includes(code)) ?? [];
-  const defaultTrades = defaultTradeCodes.filter((code) => allTrades.includes(code));
-  const active = storedTrades.length ? storedTrades : defaultTrades.length ? defaultTrades : allTrades;
+  const preferred = defaultTradeCodes.filter((code) => allTrades.includes(code));
+  const defaultTrades = [...preferred, ...allTrades.filter((code) => !preferred.includes(code))].slice(0, DEFAULT_TRADE_COUNT);
+  const active = storedTrades.length ? storedTrades : defaultTrades;
   const toggle = (code: string) => {
     const next = new Set(active);
     if (next.has(code)) {
