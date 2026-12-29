@@ -85,6 +85,10 @@ Current reports send `content.items`, placed by `content.internal_layout` rows. 
 
 Payloads with summary cards render the donut, submission totals and status by type side by side, in the columns and widths from `render_options.panel_layout`. Percentages use all transmittals, and the part of the ring without a status is labelled "No recorded status". Missing counts show as a dash. The donut takes its colours from the payload: `semantic_color_tokens` applied through `grouping_rules`, `inner_ring.color_token` and `outer_base_ring.semantic_color`, separated by `segment_gap_px`. WGT-022 to WGT-024 take the same colours from the report's WGT-005; without them they use the theme's status colours, with B sharing A's green. Older donut and table payloads keep their layout. The A3 engineering tile reads its totals from the same cards.
 
+## WGT-014 trade performance
+
+When `render_options.trade_progress_display` and `trade_performance_status` are enabled, each trade shows its planned and actual percentages, a performance pill and the variance (actual minus planned, in percentage points). The tolerance slider reclassifies the pills in the browser only: it is never saved, and it does not change the dates, bars or percentages. Labels, colours, limits and the default tolerance come from the payload. Payloads without these options keep the plain Gantt.
+
 ## Card heights
 
 Cards in the dashboard grid are top-aligned and end after their content, so a short card does not stretch to match a taller neighbour. WGT-007 bullets flow in two text columns on wide screens, reading down the first and then the second.

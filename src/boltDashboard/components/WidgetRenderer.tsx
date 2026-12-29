@@ -26,6 +26,7 @@ import { CumulativeProgressTrend } from "@/boltDashboard/components/CumulativePr
 import { OverallProgressPanel } from "@/boltDashboard/components/OverallProgressPanel";
 import { isSelfContainedProgress } from "@/lib/overallProgress";
 import { UnsupportedWidgetNotice } from "@/boltDashboard/components/UnsupportedWidgetNotice";
+import { TradeScheduleGantt } from "@/boltDashboard/components/TradeScheduleGantt";
 import { NarrativeSummary } from "@/boltDashboard/components/NarrativeSummary";
 import { ExceptionTable } from "@/boltDashboard/components/ExceptionTable";
 import { EngineeringStatusPanel, engineeringDonutColors, hasEngineeringSummaryCards } from "@/boltDashboard/components/EngineeringStatusPanel";
@@ -1807,7 +1808,7 @@ export function WidgetRenderer({
     }
 
     case "trade_schedule_gantt": {
-      body = <GanttView theme={theme} c={c} hideUnassigned={widget.widget_id === "WGT-014"} />;
+      body = <TradeScheduleGantt theme={theme} c={c} renderOptions={ast.render_options as Rec | undefined} hideUnassigned={widget.widget_id === "WGT-014"} />;
       break;
     }
 
@@ -2043,164 +2044,8 @@ export function WidgetRenderer({
   );
 }
 
-import { defaultTradeCodes, kpiNameOf, readStoredStrings, tradeCodeOf, writeStoredStrings, useDashboardStorage } from "@/boltDashboard/utils/storedSelection";
+import { kpiNameOf } from "@/boltDashboard/utils/storedSelection";
 
-
-function ganttTradeLabel(row: Rec) {
-  return nonemptyText(row.trade_name) ?? nonemptyText(row.trade_label) ?? tradeCodeOf(row);
-}
-
-function GanttView({ theme, c, hideUnassigned }: { theme: ThemeTokens; c: Rec; hideUnassigned: boolean }) {
-  const TRADE_SELECTION_STORAGE_KEY = `${useDashboardStorage()}:trades`;
-  const sourceRows = Array.isArray(c.data) ? (c.data as Rec[]) : [];
-  const data = hideUnassigned ? sourceRows.filter(row =>
-    ![tradeCodeOf(row), row.trade_name, row.trade_label].some(value => /^unassigned$/i.test(String(value ?? "").trim()))) : sourceRows;
-  const axis = (c.time_axis ?? {}) as Rec;
-  const start = axis.start ? new Date(String(axis.start)).getTime() : null;
-  const end = axis.end ? new Date(String(axis.end)).getTime() : null;
-  const dataDate = axis.data_date_reference ? new Date(String(axis.data_date_reference)).getTime() : null;
-  const [selectedTrades, setSelectedTrades] = useState<string[] | null>(() => readStoredStrings(TRADE_SELECTION_STORAGE_KEY));
-  const toggle = (code: string) => {
-    const next = new Set(active);
-    if (next.has(code)) {
-      if (next.size > 1) next.delete(code);
-    } else {
-      next.add(code);
-    }
-    const values = Array.from(next);
-    setSelectedTrades(values);
-    writeStoredStrings(TRADE_SELECTION_STORAGE_KEY, values);
-  };
-  if (!start || !end || !data.length) return null;
-  const span = end - start;
-
-  const fmt = (t: number) =>
-    new Date(t).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
-
-  const allTrades = Array.from(new Set(data.map((r) => tradeCodeOf(r)))).filter(Boolean);
-  const storedTrades = selectedTrades?.filter(code => allTrades.includes(code)) ?? [];
-  const defaultTrades = defaultTradeCodes.filter(code => allTrades.includes(code));
-  const active = storedTrades.length ? storedTrades : defaultTrades.length ? defaultTrades : allTrades;
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wide mr-1" style={{ color: theme.colors.text_secondary }}>
-          Trades:
-        </span>
-        {allTrades.map((code) => {
-          const on = active.includes(code);
-          const label = ganttTradeLabel(data.find(row => tradeCodeOf(row) === code) ?? { trade_code: code });
-          return (
-            <button
-              key={code}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggle(code)}
-              className="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors"
-              style={{
-                background: on ? theme.colors.primary : theme.colors.surface_primary ?? "#FFFFFF",
-                color: on ? "#FFFFFF" : theme.colors.text_secondary,
-                borderColor: on ? theme.colors.primary : theme.colors.subtle_border ?? "#D9D6E8",
-              }}
-              title={label !== code ? `${code} — ${label}` : code}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex flex-col gap-2 overflow-x-auto">
-        <div className="flex flex-col gap-2 min-w-[560px]">
-          {data.filter((r) => active.includes(tradeCodeOf(r))).map((row) => {
-            const ps = row.planned_start ? new Date(String(row.planned_start)).getTime() : start;
-            const pf = row.planned_finish ? new Date(String(row.planned_finish)).getTime() : end;
-            const as = row.actual_start ? new Date(String(row.actual_start)).getTime() : null;
-            const af = row.actual_finish ? new Date(String(row.actual_finish)).getTime() : null;
-            const label = ganttTradeLabel(row);
-            const status = String(row.trade_status ?? "");
-            const actualEnd = af ?? Math.min(dataDate ?? end, end);
-            return (
-              <div key={String(row.row_id)} className="flex items-center gap-2">
-                <span className="w-36 shrink-0 break-words text-[11px] font-medium" style={{ color: theme.colors.text_secondary }} title={label}>
-                  {label}
-                </span>
-                <div className="relative flex-1 py-0.5" style={{ background: theme.colors.empty_data_bg ?? "#F4F3F8", borderRadius: radius(theme, "radius_sm") }}>
-                  <div className="relative flex flex-col gap-0.5 py-1">
-                    {/* Planned bar */}
-                    <div className="relative h-3">
-                      <div
-                        className="absolute top-0 h-3 opacity-35"
-                        style={{
-                          left: `${((ps - start) / span) * 100}%`,
-                          width: `${Math.max(0.5, ((pf - ps) / span) * 100)}%`,
-                          background: theme.colors.semantic_planned ?? theme.colors.primary,
-                          borderRadius: radius(theme, "radius_xs"),
-                        }}
-                        title={`Planned: ${fmt(ps)} → ${fmt(pf)}`}
-                      />
-                    </div>
-                    {/* Actual bar */}
-                    <div className="relative h-3">
-                      {as && (
-                        <div
-                          className="absolute top-0 h-3"
-                          style={{
-                            left: `${((as - start) / span) * 100}%`,
-                            width: `${Math.max(0.5, ((actualEnd - as) / span) * 100)}%`,
-                            background:
-                              status === "complete"
-                                ? theme.colors.semantic_on_track ?? theme.colors.success
-                                : theme.colors.semantic_actual ?? theme.colors.mint,
-                            borderRadius: radius(theme, "radius_xs"),
-                          }}
-                          title={`Actual: ${as ? fmt(as) : "not started"} → ${af ? fmt(af) : `${fmt(actualEnd)} (to data date)`}`}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  {dataDate && (
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5"
-                      style={{ left: `${((dataDate - start) / span) * 100}%`, background: theme.colors.charcoal ?? "#24252D" }}
-                      title={`Data date: ${fmt(dataDate)}`}
-                    />
-                  )}
-                </div>
-                <span className="w-40 shrink-0 text-[10px] leading-3 tabular-nums" style={{ color: theme.colors.muted_text }}>
-                  <span className="block" title={`Planned: ${fmt(ps)} → ${fmt(pf)}`}>
-                    P: {fmt(ps)} – {fmt(pf)}
-                  </span>
-                  <span className="block" title={as ? `Actual: ${fmt(as)} → ${af ? fmt(af) : `${fmt(actualEnd)} (to data date)`}` : "Not started"}>
-                    A: {as ? `${fmt(as)} – ${af ? fmt(af) : `${fmt(actualEnd)} (dd)`}` : "not started"}
-                  </span>
-                </span>
-                <StatusBadge theme={theme} status={status} />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {[
-          { name: "Planned window", color: theme.colors.semantic_planned ?? theme.colors.primary, opacity: 0.35 },
-          { name: "Actual to data date", color: theme.colors.semantic_actual ?? theme.colors.mint, opacity: 1 },
-          { name: "Complete", color: theme.colors.semantic_on_track ?? theme.colors.success, opacity: 1 },
-        ].map((l) => (
-          <span key={l.name} className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: theme.colors.text_secondary }}>
-            <span className="w-2.5 h-2.5 rounded-sm" style={{ background: l.color, opacity: l.opacity }} />
-            {l.name}
-          </span>
-        ))}
-      </div>
-      {Array.isArray(c.legend) && typeof c.legend === "object" && (
-        <p className="text-[11px]" style={{ color: theme.colors.muted_text }}>
-          {(c.legend as Rec[]).map((l) => String(l.label ?? l.name ?? "")).filter(Boolean).join(" · ")}
-        </p>
-      )}
-    </div>
-  );
-}
 
 function PhotoGallery({ theme, c }: { theme: ThemeTokens; c: Rec }) {
   const photos = Array.isArray(c.photos) ? (c.photos as Rec[]) : [];

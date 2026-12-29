@@ -14,6 +14,30 @@
     z-index: 1;
   }
 
+  .bolt-dashboard .bolt-tolerance-slider {
+    height: var(--slider-thumb);
+    appearance: none;
+    cursor: pointer;
+    background: linear-gradient(to right, var(--slider-color) var(--slider-position), var(--slider-track) var(--slider-position)) center / 100% var(--slider-height) no-repeat;
+  }
+  .bolt-dashboard .bolt-tolerance-slider:focus-visible { outline: 2px solid var(--slider-color); outline-offset: 3px; border-radius: 4px; }
+  .bolt-dashboard .bolt-tolerance-slider::-webkit-slider-thumb {
+    width: var(--slider-thumb);
+    height: var(--slider-thumb);
+    appearance: none;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--slider-color);
+    box-shadow: 0 1px 3px rgba(36, 37, 45, 0.3);
+  }
+  .bolt-dashboard .bolt-tolerance-slider::-moz-range-thumb {
+    width: calc(var(--slider-thumb) - 4px);
+    height: calc(var(--slider-thumb) - 4px);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--slider-color);
+  }
+
   /* An outer scroller owns the scrolling, so the header must stick to it. */
   .bolt-dashboard .bolt-scroll-host .print-collapse {
     max-height: none !important;
