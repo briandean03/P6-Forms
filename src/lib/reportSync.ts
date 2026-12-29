@@ -5,7 +5,6 @@ export const REPORT_WEBHOOKS = [
   { id: '149D', label: 'Resources',            url: 'https://pmc2p2c.app.n8n.cloud/webhook/2b4dc1f2-eef6-4396-896b-bc8ba9f5c8a3' },
   { id: '149E', label: 'Schedule Analysis',            url: 'https://pmc2p2c.app.n8n.cloud/webhook/8013757f-a584-497f-818f-64126372fedb' },
   { id: '149F', label: 'Authority Approval',            url: 'https://pmc2p2c.app.n8n.cloud/webhook/8cc06284-8eae-4176-afc9-72a9dd7077bd' },
-  { id: '149G', label: 'Project baseline', url: 'https://pmc2p2c.app.n8n.cloud/webhook/01dfd3ab-120a-4d59-8321-9defe90104d5' },
   { id: '150',  label: 'Independent data sources', url: 'https://pmc2p2c.app.n8n.cloud/webhook/d5182053-5237-4c1a-acb2-3719de3b9d59' },
   { id: '151',  label: 'Widget generator',          url: 'https://pmc2p2c.app.n8n.cloud/webhook/c89518bf-c14f-4c4a-8711-1d506c39600c' },
   { id: '152',  label: 'Post-widget processing',   url: 'https://pmc2p2c.app.n8n.cloud/webhook/a6684fd3-78e4-4cc4-957a-0f7b7bdb7bad' },
@@ -17,7 +16,7 @@ export type CalculationFlowStatus = {
   data_date: string | null
 }
 
-type StepStatus = 'skipped' | 'loading' | 'accepted' | 'waiting' | 'error'
+type StepStatus = 'loading' | 'accepted' | 'waiting' | 'error'
 
 // Safely decodes a JSON column that may arrive as a plain object, a JSON string,
 // or a double-encoded JSON string from Supabase.
@@ -36,7 +35,6 @@ export async function runReportSync(options: {
   schema: string
   projectId: string
   signal: AbortSignal
-  baselineStep: (pipelineRunId: string, action: 'claim' | 'accept') => Promise<string>
   readCalculationFlowStatus: (pipelineRunId: string) => Promise<CalculationFlowStatus | null>
   readReportId: (dataDate: string) => Promise<string>
   onStep: (id: string, status: StepStatus) => void
@@ -86,15 +84,6 @@ export async function runReportSync(options: {
         if (anonKey) headers['Authorization'] = `Bearer ${anonKey}`
       }
 
-      if (step.id === '149G') {
-        const claim = await options.baselineStep(pipelineRunId, 'claim')
-        if (claim === 'skipped') {
-          onStep(step.id, 'skipped')
-          continue
-        }
-        if (claim !== 'dispatch') throw new Error('Unexpected baseline claim response.')
-      }
-
       const response = await request(targetUrl, {
         method: 'POST',
         headers,
@@ -106,8 +95,6 @@ export async function runReportSync(options: {
         console.error(`[report sync] Webhook ${step.id} rejected`, { status: response.status, response: body })
         throw new Error(`Webhook ${step.id} (${step.label}) returned HTTP ${response.status}; expected 200 or 202.`)
       }
-
-      if (step.id === '149G') await options.baselineStep(pipelineRunId, 'accept')
 
       // Wait for the calculation workflow to finish this pipeline run.
       if (step.id === '149') {

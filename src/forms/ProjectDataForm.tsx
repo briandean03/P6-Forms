@@ -1,3 +1,4 @@
+import { runBaselineSync } from '../lib/baselineSync'
 import { REPORT_WEBHOOKS, runReportSync, type CalculationFlowStatus } from '../lib/reportSync'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -111,6 +112,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
   const [webhookStatus, setWebhookStatus] = useState<Record<string, WebhookStatus>>({
     '51': 'idle', '52': 'idle', '53': 'idle', '55': 'idle', '62': 'idle', '146': 'idle',
   })
+  const [baselineSyncRunning, setBaselineSyncRunning] = useState(false)
   const [reportSyncRunning, setReportSyncRunning] = useState(false)
   const [reportSyncSteps, setReportSyncSteps] = useState<Record<string, string>>({})
   const [reportJobId, setReportJobId] = useState<string | null>(null)
@@ -465,15 +467,6 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
 
       await runReportSync({
         schema: schemaName, projectId: projectTextId, signal: controller.signal,
-        baselineStep: async (pipelineRunId, action) => {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const { data, error } = await (supabase as any).schema('public').rpc('report_baseline_149g_step', {
-            p_schema_name: schemaName, p_project_id: projectTextId,
-            p_pipeline_run_id: pipelineRunId, p_action: action,
-          })
-          if (error) throw new Error('Webhook 149G baseline tracking: ' + error.message)
-          return data
-        },
         readCalculationFlowStatus: async (pipelineRunId): Promise<CalculationFlowStatus | null> => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const { data: flows, error } = await (supabase as any).schema('public').rpc('report_calculation_flow_status', {
@@ -508,6 +501,34 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
         reportSyncAbort.current = null
         setReportSyncRunning(false)
       }
+    }
+  }
+
+  const handleBaselineSync = async () => {
+    if (anyWebhookLoading) return
+    setBaselineSyncRunning(true)
+    try {
+      const result = await runBaselineSync({
+        schema: schemaName, projectId: projectTextId,
+        baselineStep: async (pipelineRunId, action) => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { data, error } = await (supabase as any).schema('public').rpc('report_baseline_149g_step', {
+            p_schema_name: schemaName,
+            p_project_id: projectTextId,
+            p_pipeline_run_id: pipelineRunId,
+            p_action: action,
+          })
+          if (error) throw new Error('Webhook 149G baseline tracking: ' + error.message)
+          return data
+        },
+      })
+      showSuccess(result === 'skipped'
+        ? 'Webhook 149G was already accepted for this project baseline.'
+        : 'Webhook 149G was accepted by n8n.')
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBaselineSyncRunning(false)
     }
   }
 
@@ -706,7 +727,7 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
 
   if (loading) return <LoadingSpinner />
 
-  const anyWebhookLoading = reportSyncRunning || reportJobPending || Object.values(webhookStatus).some(s => s === 'loading')
+  const anyWebhookLoading = baselineSyncRunning || reportSyncRunning || reportJobPending || Object.values(webhookStatus).some(s => s === 'loading')
 
   return (
     <div className="space-y-4">
@@ -1029,6 +1050,16 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
                 )
               })}
             </ol>
+          </div>
+          <div className="flex items-center justify-between gap-4 p-4 rounded-lg border border-gray-200 bg-gray-50">
+            <div>
+              <p className="text-sm font-medium text-gray-700">Webhook 149G · Project baseline</p>
+              <p className="text-xs text-gray-600">Run once at project setup and again after an approved baseline change.</p>
+            </div>
+            <button type="button" onClick={handleBaselineSync} disabled={anyWebhookLoading}
+              className="shrink-0 px-4 py-1.5 text-sm font-medium rounded-lg bg-blue-600 text-white disabled:opacity-50">
+              {baselineSyncRunning ? 'Sending…' : 'Run baseline'}
+            </button>
           </div>
           {WEBHOOKS.map(({ id, label, url, ...rest }) => {
             const method = 'method' in rest ? (rest as { method: 'GET' | 'POST' }).method : 'GET'

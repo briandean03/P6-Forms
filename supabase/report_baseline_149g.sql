@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS public.report_baseline_149g_runs (
   baseline_revision integer NOT NULL,
   pipeline_run_id uuid NOT NULL,
   accepted_at timestamptz,
-  PRIMARY KEY (schema_name, project_id, baseline_revision)
+  PRIMARY KEY (schema_name, project_id, baseline_revision),
+  UNIQUE (schema_name, project_id, pipeline_run_id)
 );
 ALTER TABLE public.report_baseline_149g_runs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.report_baseline_149g_runs FROM PUBLIC, anon, authenticated;
@@ -20,18 +21,13 @@ CREATE OR REPLACE FUNCTION public.report_baseline_149g_step(
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   revision integer;
-  valid_run boolean;
 BEGIN
   SELECT report_baseline_revision INTO STRICT revision FROM public.p6_project_mapping
   WHERE schema_name = p_schema_name AND dgt_projectid = p_project_id FOR SHARE;
 
-  EXECUTE format('SELECT EXISTS (SELECT FROM %I.dbp6_reporting_flow_status
-    WHERE project_id = $1 AND pipeline_run_id = $2 AND lower(trim(flow_code)) IN (''149'', ''wb149'')
-    AND status = ''completed'')', p_schema_name) INTO valid_run USING p_project_id, p_pipeline_run_id;
-  IF NOT valid_run THEN RAISE EXCEPTION 'No completed calculations for this project and run'; END IF;
-
   IF p_action = 'claim' THEN
-    INSERT INTO public.report_baseline_149g_runs VALUES
+    INSERT INTO public.report_baseline_149g_runs (schema_name, project_id, baseline_revision, pipeline_run_id, accepted_at)
+    VALUES
       (p_schema_name, p_project_id, revision, p_pipeline_run_id, NULL)
       ON CONFLICT DO NOTHING;
     IF FOUND THEN RETURN 'dispatch'; END IF;
@@ -43,7 +39,7 @@ BEGIN
   ELSIF p_action = 'accept' THEN
     UPDATE public.report_baseline_149g_runs SET accepted_at = coalesce(accepted_at, now())
       WHERE schema_name = p_schema_name AND project_id = p_project_id
-      AND pipeline_run_id = p_pipeline_run_id AND baseline_revision = revision;
+      AND pipeline_run_id = p_pipeline_run_id;
     IF FOUND THEN RETURN 'accepted'; END IF;
   END IF;
   RAISE EXCEPTION 'Invalid 149G action or claim';
@@ -61,4 +57,4 @@ COMMIT;
 -- If dispatch was interrupted, find the claim with accepted_at IS NULL.
 -- Check its pipeline_run_id in n8n. If accepted, set accepted_at = now() on
 -- that exact claim. If confirmed never executed, delete that exact claim
--- to permit dispatch on the next report run.
+-- to permit dispatch the next time you click Run baseline.
