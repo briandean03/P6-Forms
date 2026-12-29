@@ -83,7 +83,7 @@ Current reports send `content.items`, placed by `content.internal_layout` rows. 
 
 ## WGT-005 engineering status
 
-Payloads with summary cards render the donut, submission totals and status by type side by side, in the columns and widths from `render_options.panel_layout`. Percentages use all transmittals, and the part of the ring without a status is labelled "No recorded status". Missing counts show as a dash. The donut takes its colours from the payload: `semantic_color_tokens` applied through `grouping_rules`, `inner_ring.color_token` and `outer_base_ring.semantic_color`, separated by `segment_gap_px`. WGT-022 to WGT-024 use the theme's status colours, with B sharing A's green. Older donut and table payloads keep their layout. The A3 engineering tile reads its totals from the same cards.
+Payloads with summary cards render the donut, submission totals and status by type side by side, in the columns and widths from `render_options.panel_layout`. Percentages use all transmittals, and the part of the ring without a status is labelled "No recorded status". Missing counts show as a dash. The donut takes its colours from the payload: `semantic_color_tokens` applied through `grouping_rules`, `inner_ring.color_token` and `outer_base_ring.semantic_color`, separated by `segment_gap_px`. WGT-022 to WGT-024 take the same colours from the report's WGT-005; without them they use the theme's status colours, with B sharing A's green. Older donut and table payloads keep their layout. The A3 engineering tile reads its totals from the same cards.
 
 ## Card heights
 

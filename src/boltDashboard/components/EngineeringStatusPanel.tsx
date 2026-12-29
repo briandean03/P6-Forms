@@ -42,7 +42,18 @@ function statusColors(theme: ThemeTokens, panels: Rec[]) {
   return colors;
 }
 
-function StatusDonut({ theme, donut, colors }: { theme: ThemeTokens; donut: Rec; colors: Record<string, string | undefined> }) {
+/** The WGT-005 donut colours. WGT-022 to WGT-024 use them too, so the four always match. */
+export function engineeringDonutColors(theme: ThemeTokens, content: Rec) {
+  const panels = engineeringPanels(content);
+  const donut = panels.find((panel) => panel.component_type === "donut_chart");
+  return {
+    status: statusColors(theme, panels),
+    planned: suppliedColor(theme, donut?.inner_ring?.color_token),
+    base: suppliedColor(theme, donut?.outer_base_ring?.semantic_color),
+  };
+}
+
+function StatusDonut({ theme, donut, colors }: { theme: ThemeTokens; donut: Rec; colors: ReturnType<typeof engineeringDonutColors> }) {
   const total = numberOf(donut.total_transmittals, donut.center_total, donut.center_metric?.value, donut.total_count);
   const planned = donut.planned_inner_ring ?? {};
   const data = records(donut.status_ring?.data).length ? records(donut.status_ring.data) : records(donut.data);
@@ -62,11 +73,7 @@ function StatusDonut({ theme, donut, colors }: { theme: ThemeTokens; donut: Rec;
       percentagePrecision={Math.max(0, Math.min(2, numberOf(donut.percentage_precision) ?? 0))}
       summary={text(donut.chart_summary_text)}
       segmentGap={numberOf(donut.render_options?.segment_gap_px) ?? undefined}
-      suppliedColors={{
-        status: colors,
-        planned: suppliedColor(theme, donut.inner_ring?.color_token),
-        base: suppliedColor(theme, donut.outer_base_ring?.semantic_color),
-      }}
+      suppliedColors={colors}
     />
   );
 }
@@ -160,7 +167,7 @@ export function EngineeringStatusPanel({ theme, content, renderOptions }: { them
   const dataDate = renderOptions?.show_reporting_date && text(content.data_date);
 
   const bodyOf = (panel: Rec): ReactNode => {
-    if (panel.component_type === "donut_chart") return <StatusDonut theme={theme} donut={panel} colors={statusColors(theme, panels)} />;
+    if (panel.component_type === "donut_chart") return <StatusDonut theme={theme} donut={panel} colors={engineeringDonutColors(theme, content)} />;
     const summary = panel.component_type === "summary_card";
     if (!records(summary ? panel.metrics : panel.rows).length) {
       return <p className="text-[12px]" style={{ color: theme.colors.muted_text }}>Not reported</p>;

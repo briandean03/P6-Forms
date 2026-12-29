@@ -107,12 +107,27 @@ test('WGT-005 donut follows a colour change in the report', async ({ page }) => 
   expect((await arcs(page, engineering)).slice(2, 4)).toEqual(['#D99A39', '#D99A39'])
 })
 
-test('status B shares A\'s green in the other engineering donuts', async ({ page }) => {
-  const data = [['A', 10], ['B', 20], ['C', 5], ['D', 3], ['UR', 2]].map(([status, count]) => ({ status, status_code: status, count }))
-  const rings = ['WGT-022', 'WGT-023', 'WGT-024'].map((id): Widget => ({ id, type: 'donut_chart', title: `Transmittals ${id}`, content: { data, status_ring: { data }, category_field: 'status', total_transmittals: 50, center_total: 50 } }))
+const data = [['A', 10], ['B', 20], ['C', 5], ['D', 3], ['UR', 2]].map(([status, count]) => ({ status, status_code: status, count, semantic_status: 'neutral' }))
+const rings = ['WGT-022', 'WGT-023', 'WGT-024'].map((id): Widget => ({ id, type: 'donut_chart', title: `Transmittals ${id}`, content: { data, status_ring: { data }, category_field: 'status', total_transmittals: 50, center_total: 50, planned_inner_ring: { planned_count: 45 } } }))
+
+for (const changed of [false, true]) test(`WGT-022 to WGT-024 match WGT-005${changed ? ' after a colour change' : ''}`, async ({ page }) => {
+  const ast = structuredClone(payload)
+  if (changed) ast.content.components[2].semantic_color_tokens.resubmit = 'warning'
+  await open(page, [widgetOf(ast), ...rings])
+  const expected = await arcs(page, engineering)
+  expect(expected[2]).toBe(changed ? '#D99A39' : '#DB694F')
+  for (const widget of rings) {
+    expect(await arcs(page, widget), widget.id).toEqual(expected)
+    const svg = region(page, widget).locator('svg').filter({ hasText: 'Total Transmittals' })
+    await expect(svg.locator(':scope > circle')).toHaveAttribute('stroke', '#ECEAF6')
+    await expect(svg.locator('g').nth(1).locator('circle')).toHaveAttribute('stroke', '#C5BDF5')
+  }
+})
+
+test('reports without WGT-005 colours keep the theme palette', async ({ page }) => {
   const quality: Widget = { id: 'WGT-060', type: 'donut_chart', title: 'QA/QC Status', content: { category_field: 'status_code', data: [{ status_code: 'OPN', count: 8 }, { status_code: 'CLS', count: 88 }] } }
   await open(page, [...rings, quality])
-  for (const widget of rings) expect((await arcs(page, widget)).slice(0, 2), widget.id).toEqual(['#359D78', '#359D78'])
+  for (const widget of rings) expect(await arcs(page, widget), widget.id).toEqual(['#359D78', '#359D78', '#D99A39', '#5741DF', '#8A8C98'])
   // The second slice of an unrelated donut keeps its colour.
   expect(await arcs(page, quality)).toEqual(['#359D78', '#DB694F'])
 })

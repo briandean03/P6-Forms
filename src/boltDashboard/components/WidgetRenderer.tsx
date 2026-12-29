@@ -28,7 +28,7 @@ import { isSelfContainedProgress } from "@/lib/overallProgress";
 import { UnsupportedWidgetNotice } from "@/boltDashboard/components/UnsupportedWidgetNotice";
 import { NarrativeSummary } from "@/boltDashboard/components/NarrativeSummary";
 import { ExceptionTable } from "@/boltDashboard/components/ExceptionTable";
-import { EngineeringStatusPanel, hasEngineeringSummaryCards } from "@/boltDashboard/components/EngineeringStatusPanel";
+import { EngineeringStatusPanel, engineeringDonutColors, hasEngineeringSummaryCards } from "@/boltDashboard/components/EngineeringStatusPanel";
 import { EngineeringSubmissionsTrend } from "@/boltDashboard/components/EngineeringSubmissionsTrend";
 import { PositionWidget, SubmissionsKpiPanel } from "@/boltDashboard/components/ProgressPositionPanels";
 
@@ -382,6 +382,9 @@ export function WidgetRenderer({
     activeKpis && isKpiWidget
       ? rows.filter((r) => activeKpis.includes(kpiNameOf(r)))
       : rows;
+
+  const overallEngineering = allWidgets?.find((item) => item.widget_id === "WGT-005");
+  const transmittalColors = overallEngineering ? engineeringDonutColors(theme, contentOf(overallEngineering.widget_ast) as Rec) : undefined;
 
   const gridClass = `${widgetSpanClass(span)}${widget.widget_id === "WGT-029" ? " self-start" : ""}`;
 
@@ -804,6 +807,7 @@ export function WidgetRenderer({
                   : null
             }
             plannedCount={plannedCountOf(c)}
+            suppliedColors={transmittalColors}
             height={340}
           />
         );
@@ -1484,6 +1488,7 @@ export function WidgetRenderer({
               valueField={valueField}
               centerMetric={total != null ? { label: String(c.center_label ?? "Total Transmittals"), value: total } : null}
               plannedCount={plannedCountOf(c)}
+              suppliedColors={transmittalColors}
             />
           );
           break;
