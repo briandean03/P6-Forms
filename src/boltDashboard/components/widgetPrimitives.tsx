@@ -15,6 +15,7 @@ export function WidgetCard({
   className = "",
   eyebrow,
   headerStatus,
+  headerAction,
   compact = false,
 }: {
   theme: ThemeTokens;
@@ -25,6 +26,7 @@ export function WidgetCard({
   className?: string;
   eyebrow?: string;
   headerStatus?: string;
+  headerAction?: ReactNode;
   compact?: boolean;
 }) {
   const unavailable = dataStatus === "unavailable";
@@ -71,6 +73,7 @@ export function WidgetCard({
             </span>
           )}
         </div>
+        {headerAction && <div className="no-print ml-auto shrink-0">{headerAction}</div>}
       </header>
 
       {unavailable ? (

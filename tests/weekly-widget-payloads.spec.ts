@@ -86,12 +86,20 @@ const exceptionRegister = {
 }
 const paymentRegister = {
   widget_id: 'WGT-042', title: 'Payment Status', type: 'data_table',
+  data_qualification: { reporting_data_date: '2026-10-18' },
+  render_options: { payment_status_register: {
+    enabled: true, expand_widget: { enabled: true }, pagination: { enabled: true, page_size: 10 },
+    summary: { enabled: true, metrics: [
+      { key: 'listed', label: 'Listed IPC Amount', calculation: 'sum', value_field: 'ipc_amount', format: 'compact_number' },
+      { key: 'latest', label: 'Latest Recorded IPC', calculation: 'latest_record_value', value_field: 'ipc_amount', format: 'compact_number' },
+    ] },
+  } },
   content: {
     columns: [{ key: 'payment_reference', label: 'Payment Reference' }, { key: 'payment_date', label: 'Payment Date', data_type: 'date' }],
     rows: [
-      { payment_reference: 'IPC-UNDATED', payment_date: null },
-      { payment_reference: 'IPC-OLD', payment_date: '2026-08-01' },
-      { payment_reference: 'IPC-NEW', payment_date: '2026-10-01' },
+      { payment_reference: 'IPC-UNDATED', payment_date: null, status: 'Received', ipa_amount: 0, ipc_amount: 0 },
+      { payment_reference: 'IPC-OLD', payment_date: '2026-08-01', status: 'Under Review', ipc_amount: 1_000_000 },
+      { payment_reference: 'IPC-NEW', payment_date: '2026-10-01', status: 'Certified', ipc_amount: 2_000_000 },
     ],
   },
 }
@@ -160,13 +168,30 @@ test('weekly dashboard renders populated and missing values across widget payloa
 
   const payments = page.getByRole('region', { name: 'Payment Status', exact: true })
   const sortPayments = payments.getByLabel('Sort payments by date')
-  const paymentReferences = payments.locator('tbody tr > td:first-child')
+  const paymentReferences = payments.locator('tbody tr > td:first-child > span:first-child')
+  await expect(payments.getByText('Reporting data date: 18 Oct 2026')).toBeVisible()
+  const listed = payments.getByText('Listed IPC Amount', { exact: true }).locator('..')
+  await expect(listed).toContainText('3M')
+  await expect(payments.getByText('Latest Recorded IPC', { exact: true }).locator('..')).toContainText('2M')
+  await expect(payments.getByRole('row', { name: /IPC-UNDATED/ }).getByRole('cell', { name: '0.00', exact: true })).toHaveCount(2)
   await expect(sortPayments).toHaveValue('desc')
   await expect(paymentReferences).toHaveText(['IPC-NEW', 'IPC-OLD', 'IPC-UNDATED'])
   await sortPayments.selectOption({ label: 'Oldest first' })
   await expect(paymentReferences).toHaveText(['IPC-OLD', 'IPC-NEW', 'IPC-UNDATED'])
   await sortPayments.selectOption({ label: 'Newest first' })
   await expect(paymentReferences).toHaveText(['IPC-NEW', 'IPC-OLD', 'IPC-UNDATED'])
+
+  await payments.getByRole('button', { name: 'Under Review · 1', exact: true }).click()
+  await expect(paymentReferences).toHaveText(['IPC-OLD'])
+  await expect(listed).toContainText('3M')
+  await sortPayments.selectOption({ label: 'Oldest first' })
+  await payments.getByRole('button', { name: 'Expand payment register' }).click()
+  const expandedPayments = page.getByRole('dialog', { name: 'Payment Status' })
+  await expect(expandedPayments.getByLabel('Sort payments by date')).toHaveValue('asc')
+  await expect(expandedPayments.getByRole('row', { name: /IPC-OLD/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(expandedPayments).toBeHidden()
+  await expect(paymentReferences).toHaveText(['IPC-OLD'])
 
   await page.getByLabel('Select reporting week').selectOption('s56')
   await expect(phase.getByRole('cell', { name: 'Construction' })).toBeVisible()

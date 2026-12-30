@@ -1,3 +1,4 @@
+import { PaymentStatusRegister, type PaymentRegisterOptions } from "./PaymentStatusRegister";
 import { QAQCExceptionRegister } from './QAQCExceptionRegister';
 import { RiskRegister } from './RiskRegister';
 import { AREA_TYPE_COLUMN, areaTypeNames, isActivityLocationColumn } from '@/lib/activityProgressLocations';
@@ -400,6 +401,12 @@ export function WidgetRenderer({
   const transmittalColors = overallEngineering ? engineeringDonutColors(theme, contentOf(overallEngineering.widget_ast) as Rec) : undefined;
 
   const gridClass = widgetSpanClass(span);
+
+  const paymentRegister = (ast.render_options as Rec | undefined)?.payment_status_register as PaymentRegisterOptions | undefined;
+  if (widget.widget_id === "WGT-042" && paymentRegister?.enabled) {
+    return <PaymentStatusRegister key={widget.report_id} theme={theme} widget={widget}
+      options={paymentRegister} dataDate={dataDate} className={gridClass} />;
+  }
 
   if (widget.widget_id === "WGT-021" && ["kpi_group", "kpi_grid", "status_summary"].includes(type)) {
     return (
