@@ -79,7 +79,12 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
   const allOpen = findings.length > 0 && findings.every(({ id }) => expanded.has(id));
   const change = (key: keyof typeof EMPTY_FILTERS, value: string) => setFilters(previous => ({ ...previous, [key]: value }));
   const border = theme.colors.subtle_border ?? '#D9D6E8';
-  const muted = theme.colors.text_secondary;
+  const muted = theme.colors.text_secondary ?? '#666873';
+  const categoryColors: Record<string, string> = {
+    planned: theme.colors.planned ?? '#5741DF',
+    critical: theme.colors.critical ?? '#DB694F',
+    warning: theme.colors.warning ?? '#D99A39',
+  };
   const controlClass = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm';
 
   return (
@@ -90,14 +95,22 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
         {text(summary?.assessment_status) && <span>Assessment: {label(text(summary?.assessment_status))}</span>}
         {text(summary?.overall_risk_status) && <span>Overall risk: {label(text(summary?.overall_risk_status))}</span>}
       </div>
-      <div className="flex flex-wrap gap-2" aria-label="Finding category">
-        {categories.map(({ key, label: caption, semantic_color_token: token }) => (
-          <button key={key} type="button" className={controlClass} aria-pressed={filters.category === key}
-            style={{ background: filters.category === key ? theme.colors.alert_info_bg ?? '#E7E3FA' : undefined }}
-            onClick={() => change('category', key)}>
-            {caption} <strong style={{ color: token ? theme.colors[token] ?? theme.colors[`semantic_${token}`] : undefined }}>{key === 'all' ? rows.length : counts?.[key] ?? rows.filter(row => categoryKey(row) === key).length}</strong>
-          </button>
-        ))}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="group" aria-label="Finding category">
+        {categories.map(({ key, label: caption, semantic_color_token: token }) => {
+          const color = (token && (theme.colors[`semantic_${token}`] ?? theme.colors[token] ?? categoryColors[token])) || categoryColors.planned;
+          const selected = filters.category === key;
+          const count = key === 'all' ? rows.length : counts?.[key] ?? rows.filter(row => categoryKey(row) === key).length;
+          return (
+            <button key={key} type="button" aria-pressed={selected}
+              className="flex min-w-0 flex-col gap-2 rounded-xl border bg-white px-3 py-2.5 text-left transition-shadow hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={{ borderColor: selected ? color : border, outlineColor: color }}
+              onClick={() => change('category', key)}>
+              <span className="break-words text-sm" style={{ color: muted }}>{caption}</span>
+              <strong className="text-2xl font-semibold leading-none tabular-nums" style={{ color }}>{count}</strong>
+              <span aria-hidden="true" className="mt-auto h-1 w-full rounded-full" style={{ backgroundColor: color }} />
+            </button>
+          );
+        })}
       </div>
       {domains.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Finding domain">
         <span className="text-xs font-semibold">Domain</span>
@@ -144,7 +157,7 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
         const details = detailFields.map(key => ({ key, items: values(key === "full_description" ? description : row[key]) })).filter(detail => detail.items.length);
         const open = expanded.has(id);
         return (
-          <article key={id} className="min-w-0 space-y-2 rounded-md border p-3" style={{ borderColor: border, borderLeft: `3px solid ${stripe}`, background: theme.colors.surface_secondary ?? '#F4F3F8' }}>
+          <article key={id} className="min-w-0 space-y-2.5 rounded-xl border bg-white p-3.5" style={{ borderColor: border, borderLeft: `3px solid ${stripe}` }}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs" style={{ color: muted }}>{[row.domain, row.category ?? row.exception_type].map(text).filter(Boolean).join(' · ')}</p>
@@ -154,7 +167,7 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
               <StatusBadge theme={theme} status={priority === 'high' ? 'warning' : priority} label={text(row.priority_label) || label(priority)} />
             </div>
             {description && <p className="line-clamp-3 whitespace-pre-line break-words text-sm" style={{ color: muted }}>{formatReportNarrative(description)}</p>}
-            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-neutral-50 px-3 py-2 text-xs">
               <div><dt className="inline font-semibold">Criticality </dt><dd className="inline-flex items-center gap-1">
                 <span aria-hidden="true" className="inline-flex gap-0.5">
                   {[1, 2, 3, 4, 5].map(level => <span key={level} className="h-2 w-2 rounded-sm" style={{ background: level <= (criticality ?? 0) ? stripe : border }} />)}
