@@ -1,6 +1,6 @@
 import { runBaselineSync } from '../lib/baselineSync'
 import { REPORT_WEBHOOKS, runReportSync, type CalculationFlowStatus } from '../lib/reportSync'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { supabase as supabaseClient, schemaClient } from '../lib/supabase'
 import { ProjectData } from '../types/database'
@@ -504,12 +504,16 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
     }
   }
 
-  const handleBaselineSync = async () => {
+  const handleBaselineSync = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     if (anyWebhookLoading) return
+    const form = new FormData(event.currentTarget)
+    const firstWeek = Number(form.get('firstWeek'))
+    const lastWeek = Number(form.get('lastWeek'))
     setBaselineSyncRunning(true)
     try {
       const result = await runBaselineSync({
-        schema: schemaName, projectId: projectTextId,
+        schema: schemaName, projectId: projectTextId, firstWeek, lastWeek,
         baselineStep: async (pipelineRunId, action) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const { data, error } = await (supabase as any).schema('public').rpc('report_baseline_149g_step', {
@@ -1051,16 +1055,26 @@ export function ProjectDataForm({ projectId, projectTextId, schemaName }: { proj
               })}
             </ol>
           </div>
-          <div className="flex items-center justify-between gap-4 p-4 rounded-lg border border-gray-200 bg-gray-50">
+          <form key={`${schemaName}:${projectTextId}`} onSubmit={handleBaselineSync}
+            className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
             <div>
               <p className="text-sm font-medium text-gray-700">Webhook 149G · Project baseline</p>
               <p className="text-xs text-gray-600">Run once at project setup and again after an approved baseline change.</p>
             </div>
-            <button type="button" onClick={handleBaselineSync} disabled={anyWebhookLoading}
-              className="shrink-0 px-4 py-1.5 text-sm font-medium rounded-lg bg-blue-600 text-white disabled:opacity-50">
-              {baselineSyncRunning ? 'Sending…' : 'Run baseline'}
-            </button>
-          </div>
+            <div className="flex flex-wrap items-end gap-3">
+              {[{ name: 'firstWeek', label: 'First week' }, { name: 'lastWeek', label: 'Last week' }].map(({ name, label }) => (
+                <label key={name} className="flex flex-1 flex-col gap-1 text-xs font-medium text-gray-700">
+                  {label}
+                  <input name={name} type="number" min={1} step={1} required disabled={anyWebhookLoading}
+                    className="w-full min-w-24 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm" />
+                </label>
+              ))}
+              <button type="submit" disabled={anyWebhookLoading}
+                className="shrink-0 rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+                {baselineSyncRunning ? 'Sending…' : 'Run baseline'}
+              </button>
+            </div>
+          </form>
           {WEBHOOKS.map(({ id, label, url, ...rest }) => {
             const method = 'method' in rest ? (rest as { method: 'GET' | 'POST' }).method : 'GET'
             const status = webhookStatus[id]
