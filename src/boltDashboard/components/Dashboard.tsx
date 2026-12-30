@@ -19,7 +19,7 @@ import { dashboardStorageKey, readStoredStrings, writeStoredStrings } from "@/bo
 
 const OnlineA3Print = lazy(() => import('@/forms/ReportDashboardForm').then(module => ({ default: module.OnlineA3Print })));
 
-const ONLINE_HIDDEN_WIDGETS = new Set(["WGT-006", "WGT-034", "WGT-035", "WGT-045", "WGT-047"]);
+const ONLINE_HIDDEN_WIDGETS = new Set(["WGT-006", "WGT-029", "WGT-034", "WGT-035", "WGT-045", "WGT-047"]);
 
 type WidgetProps = ComponentProps<typeof WidgetRenderer>;
 const StableWidget = memo(function StableWidget({ columnSpan, ...props }: Omit<WidgetProps, 'placement'> & { columnSpan?: number }) {

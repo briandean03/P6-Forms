@@ -1,3 +1,4 @@
+import { QAQCExceptionRegister } from './QAQCExceptionRegister';
 import { RiskRegister } from './RiskRegister';
 import { AREA_TYPE_COLUMN, areaTypeNames, isActivityLocationColumn } from '@/lib/activityProgressLocations';
 import { REPORT_PHASE_NAMES, orderReportPhases } from '@/lib/reportPhases';
@@ -389,7 +390,7 @@ export function WidgetRenderer({
   const overallEngineering = allWidgets?.find((item) => item.widget_id === "WGT-005");
   const transmittalColors = overallEngineering ? engineeringDonutColors(theme, contentOf(overallEngineering.widget_ast) as Rec) : undefined;
 
-  const gridClass = `${widgetSpanClass(span)}${widget.widget_id === "WGT-029" ? " self-start" : ""}`;
+  const gridClass = widgetSpanClass(span);
 
   if (widget.widget_id === "WGT-021" && ["kpi_group", "kpi_grid", "status_summary"].includes(type)) {
     return (
@@ -1622,43 +1623,6 @@ export function WidgetRenderer({
         );
         break;
       }
-      if (widget.widget_id === "WGT-029") {
-        const chartRows = data.length ? data : rowsOf(c);
-        const category = String(c.category_field ?? "discipline_code");
-        const categoryLabel = String(c.category_label_field ?? "discipline_name");
-        const legacySeries: ChartSeries[] = [
-          { name: "Open Items", value_field: "open_items_count", semantic_series: "warning", unit: "documents" },
-          { name: "Open Over 14 Days", value_field: "overdue_items_count", semantic_series: "overdue", unit: "documents" },
-          { name: "Closed Items", value_field: "closed_items_count", semantic_series: "on_track", unit: "documents" },
-        ];
-        const chartSeries = series.length ? series : legacySeries;
-        const chartData = chartRows.map(row => ({ ...row, [categoryLabel]: row[categoryLabel] ?? row[category] }));
-        // Older payloads report closed items only as an aggregate.
-        if (!data.length && !series.length && typeof c.totals?.closed_items_count === "number" && chartData.length) {
-          chartData.push({ [category]: "ALL", [categoryLabel]: "Total", closed_items_count: c.totals.closed_items_count });
-        }
-        body = (
-          <div className="min-w-0">
-            <GroupedBarChart
-              theme={theme}
-              data={chartData}
-              series={chartSeries}
-              categoryField={category}
-              categoryLabelField={categoryLabel}
-              valueAxisLabel={String(c.value_axis_label ?? "Items")}
-              showValueLabels
-              wholeNumbers
-            />
-            {!chartData.some(row => chartSeries.some(({ value_field }) => typeof row[value_field] === "number")) && (
-              <p className="mt-2 text-[12px]" style={{ color: theme.colors.muted_text }}>
-                No discipline counts were reported for this update.
-              </p>
-            )}
-            <Observations theme={theme} notes={Array.isArray(c.notes) ? (c.notes as string[]) : []} />
-          </div>
-        );
-        break;
-      }
       if (widget.widget_id === "WGT-010") {
         const wgt9v = (allWidgets ?? []).find((w) => w.widget_id === "WGT-009");
         const wgt9vc = (wgt9v?.widget_ast.content ?? {}) as Rec;
@@ -1827,6 +1791,9 @@ export function WidgetRenderer({
     case "exception_table":
       body = widget.widget_id === "WGT-021" && (ast.render_options as Rec | undefined)?.layout === "risk_register" ? (
         <RiskRegister key={widget.report_id} theme={theme} ast={ast} />
+      ) : widget.widget_id === "WGT-028" && (ast.render_options as Rec | undefined)?.qaqc_exception_register?.enabled ? (
+        <QAQCExceptionRegister key={widget.report_id} theme={theme} ast={ast} reportWeek={reportWeek} dataDate={dataDate}
+          totalsFromDiscipline={(allWidgets?.find(w => w.widget_id === "WGT-029" && w.report_id === widget.report_id)?.widget_ast.content as Rec | undefined)?.totals} />
       ) : widget.widget_id === "WGT-028" ? (
         <div className="bolt-scroll-host print-collapse max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
           <ExceptionTable theme={theme} ast={ast} />

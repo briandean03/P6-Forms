@@ -8,7 +8,7 @@ const placement = (id: string, span: number) => ({ widget_id: id, grid: { column
 
 test('known widgets use the Bolt reference widths with full-width overrides', () => {
   expect(Object.keys(referenceWidths)).toHaveLength(49)
-  const fullWidthOverrides = new Set(['WGT-032', 'WGT-033', 'WGT-048', 'WGT-049'])
+  const fullWidthOverrides = new Set(['WGT-028', 'WGT-032', 'WGT-033', 'WGT-048', 'WGT-049'])
   for (const [id, referenceWidth] of Object.entries(referenceWidths)) {
     const expected = fullWidthOverrides.has(id) ? 12 : referenceWidth
     for (const requested of [3, 6, 12, NaN]) expect(preferredWidgetSpan(widget(id), requested)).toBe(expected)

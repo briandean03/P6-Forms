@@ -23,6 +23,7 @@ const widgets = [
       { discipline_code: 'CIV', discipline_name: 'Civil', open_items_count: 11, overdue_items_count: null },
       { discipline_code: 'MEP', discipline_name: 'MEP', open_items_count: 0, overdue_items_count: null },
     ],
+    totals: { open_items_count: 11, overdue_items_count: 1 },
     category_field: 'discipline_code',
     category_label_field: 'discipline_name',
     series: [
@@ -71,11 +72,23 @@ const olderWidgets = [
     content: { data: [{ status_code: 'B', count: 7 }] },
   }] } },
 ]
+const exceptionRegister = {
+  widget_id: 'WGT-028', title: 'QA/QC Open Items and Overdue Exceptions', type: 'exception_table',
+  render_options: { qaqc_exception_register: { enabled: true, aging_policy: { threshold_days: 14 } } },
+  content: {
+    rows: [{
+      row_id: 'ncr-1', document_reference: 'NCR-001', document_type: 'NCR', description: 'Coordination issue',
+      discipline: 'CIV', status_label: 'Open', revision: 0, age_days: 18, overdue_days: 4, open_date: '2026-09-30',
+      response_date: null, date_issued_to_contractor: null,
+    }],
+    totals: { exception_count: 1 },
+  },
+}
 const structures = [57, 56].map(week => ({
   structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week,
   data_date: week === 57 ? '2026-10-18' : '2026-10-11', dashboard_title: 'Weekly dashboard',
   is_approved: true, design_id: 'test-design', structure_version: '1',
-  structure_plan: { pages: [{ page_id: 'summary', title: 'Summary', widgets: widgets.map((widget, index) => ({
+  structure_plan: { pages: [{ page_id: 'summary', title: 'Summary', widgets: (week === 57 ? [...widgets, exceptionRegister] : olderWidgets).map((widget, index) => ({
     widget_id: widget.widget_id, display_order: index, grid: { column_span: 12 },
   })) }] },
 }))
@@ -97,7 +110,7 @@ test('weekly dashboard renders populated and missing values across widget payloa
     }
     if (table === 'dbp6_0008_dashboard_widgets') {
       const week = url.searchParams.get('report_id') === 'eq.r57' ? 57 : 56
-      data = (week === 57 ? widgets : olderWidgets).map((ast, index) => ({
+      data = (week === 57 ? [...widgets, exceptionRegister] : olderWidgets).map((ast, index) => ({
         widget_id: ast.widget_id, report_id: `r${week}`, structure_id: `s${week}`, project_id: 'P2',
         widget_type: ast.type, widget_title: ast.title, widget_ast: JSON.stringify(ast),
         widget_record_id: `w${week}-${index}`, widget_order: index, page_id: 'summary', data_status: 'partial',
@@ -108,14 +121,17 @@ test('weekly dashboard renders populated and missing values across widget payloa
 
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`)
   const phase = page.getByRole('region', { name: 'Progress by Phase' })
-  await expect(phase.locator('tbody tr > td:first-child')).toHaveText(['GN', 'EN', 'CN', 'HO', 'AUH', 'FTC', 'ML'])
+  await expect(phase.locator('tbody tr > td:first-child')).toHaveText(['GN', 'EN', 'CN', 'HO', 'AUH', 'FTC', 'ML'], { timeout: 30_000 })
   await expect(phase.getByRole('row', { name: /AUH/ }).getByRole('cell')).toHaveText(['AUH', '25.12', '—'])
   const quality = page.getByRole('region', { name: 'QA/QC Discipline Breakdown' })
-  await expect(quality.locator('svg').getByText('Civil', { exact: true })).toBeVisible()
-  await expect(quality.locator('svg').getByText('11', { exact: true })).toBeVisible()
-  await quality.locator('svg rect[fill="transparent"]').last().hover()
-  await expect(quality).toContainText('Open Items: 0')
-  await expect(quality).toContainText('Open Over 14 Days: —')
+  await expect(quality).toHaveCount(0)
+  const exceptions = page.getByRole('region', { name: 'QA/QC Open Items and Overdue Exceptions' })
+  await expect(exceptions).toHaveClass(/md:col-span-12/)
+  await expect(exceptions.getByText('Total open', { exact: true }).locator('..')).toContainText('11')
+  await expect(exceptions.getByText('Within threshold', { exact: true }).locator('..')).toContainText('10')
+  await expect(exceptions.getByRole('article')).toContainText('NCR-001')
+  await expect(exceptions.getByRole('article')).toContainText('4 days overdue')
+  await expect(exceptions.getByRole('article').getByText('Not recorded', { exact: true })).toHaveCount(2)
   const authority = page.getByRole('region', { name: 'Authority Document and Inspection Performance' })
   await expect(authority.getByRole('cell', { name: 'Building permit' })).toBeVisible()
   await expect(authority.getByRole('cell', { name: '—', exact: true })).toHaveCount(1)
@@ -131,10 +147,9 @@ test('weekly dashboard renders populated and missing values across widget payloa
   await expect(engineering.getByText('Status C not resubmitted over 14 days', { exact: true })).toHaveCount(0)
   await expect(engineering.getByRole('cell', { name: 'All Disciplines' })).toBeVisible()
 
-  await page.getByRole('combobox').selectOption('s56')
+  await page.getByLabel('Select reporting week').selectOption('s56')
   await expect(phase.getByRole('cell', { name: 'Construction' })).toBeVisible()
-  await expect(quality.locator('svg').getByText('STR', { exact: true })).toBeVisible()
-  await expect(quality.locator('svg').getByText('Total', { exact: true })).toBeVisible()
+  await expect(quality).toHaveCount(0)
   await expect(authority.getByRole('cell', { name: 'Design review' })).toBeVisible()
   await expect(engineering.getByText('Planned submissions to data date').locator('..')).toContainText('12')
   await expect(engineering.getByText('Under review over 14 days', { exact: true }).locator('..')).toContainText('4')
