@@ -122,6 +122,14 @@ function rowsOf(c: Rec): ChartDatum[] {
   return Array.isArray(arr) ? (arr as ChartDatum[]) : [];
 }
 
+function sortPaymentsByDate(rows: ChartDatum[], direction: "desc" | "asc"): ChartDatum[] {
+  const order = direction === "asc" ? 1 : -1;
+  return rows.map(row => {
+    const date = typeof row.payment_date === "string" ? Date.parse(row.payment_date) : NaN;
+    return { row, rank: Number.isFinite(date) ? order * date : Infinity };
+  }).sort((a, b) => a.rank === b.rank ? 0 : a.rank - b.rank).map(({ row }) => row);
+}
+
 function roundNumbersDeep(value: unknown): unknown {
   if (typeof value === "number") return Math.round(value);
   if (Array.isArray(value)) return value.map(roundNumbersDeep);
@@ -368,6 +376,7 @@ export function WidgetRenderer({
   const wholeNumbers = widget.widget_id === "WGT-034";
   // WGT-020: planned/actual progress toggle for the level columns.
   const [wgt20Mode, setWgt20Mode] = useState<"planned" | "actual">("actual");
+  const [paymentDateSort, setPaymentDateSort] = useState<"desc" | "asc">("desc");
   const c = (wholeNumbers ? roundNumbersDeep(contentOf(ast)) : contentOf(ast)) as Rec;
   const type = widget.widget_type;
   // Keyed to the widget, not its JSON, so every WGT-008 payload gets the switch.
@@ -1934,13 +1943,31 @@ export function WidgetRenderer({
         : rowsOf(c));
       const phaseColumn = widget.widget_id === "WGT-013" ? columns.find(col =>
         /^phase(?:_(?:name|label|code))?$/.test(col.key) || /^phase$/i.test(col.label.trim())) : undefined;
-      const tableRows = phaseColumn ? phaseTableRows(sourceRows, phaseColumn) : sourceRows;
+      const isPaymentRegister = widget.widget_id === "WGT-042" && columns.some(col => col.key === "payment_date");
+      const tableRows = isPaymentRegister ? sortPaymentsByDate(sourceRows, paymentDateSort)
+        : phaseColumn ? phaseTableRows(sourceRows, phaseColumn) : sourceRows;
       const weeklyPlanUnavailable = widget.widget_id === "WGT-041" && sourceRows.length > 0
         && columns.some(col => col.key === "weekly_planned_quantity")
         && sourceRows.every(row => row.weekly_planned_quantity == null || row.weekly_planned_quantity === "");
       body = (
         <div>
           {wgt20Toggle}
+          {isPaymentRegister && sourceRows.length > 0 && (
+            <div className="mb-3 flex justify-end print:hidden">
+              <label className="flex items-center gap-2 text-sm" style={{ color: theme.colors.text_secondary }}>
+                Sort payments by date
+                <select
+                  className="rounded-md border bg-white px-2.5 py-1.5 text-sm"
+                  style={{ borderColor: theme.colors.subtle_border ?? "#D9D6E8", color: theme.colors.text_primary }}
+                  value={paymentDateSort}
+                  onChange={event => setPaymentDateSort(event.target.value === "asc" ? "asc" : "desc")}
+                >
+                  <option value="desc">Newest first</option>
+                  <option value="asc">Oldest first</option>
+                </select>
+              </label>
+            </div>
+          )}
           {weeklyPlanUnavailable && (
             <p className="mb-2 text-[12px]" style={{ color: theme.colors.text_secondary }}>
               Weekly planned quantities are unavailable for this update.

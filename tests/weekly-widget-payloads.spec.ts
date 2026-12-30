@@ -84,11 +84,22 @@ const exceptionRegister = {
     totals: { exception_count: 1, total_open_count: 8 },
   },
 }
+const paymentRegister = {
+  widget_id: 'WGT-042', title: 'Payment Status', type: 'data_table',
+  content: {
+    columns: [{ key: 'payment_reference', label: 'Payment Reference' }, { key: 'payment_date', label: 'Payment Date', data_type: 'date' }],
+    rows: [
+      { payment_reference: 'IPC-UNDATED', payment_date: null },
+      { payment_reference: 'IPC-OLD', payment_date: '2026-08-01' },
+      { payment_reference: 'IPC-NEW', payment_date: '2026-10-01' },
+    ],
+  },
+}
 const structures = [57, 56].map(week => ({
   structure_id: `s${week}`, report_id: `r${week}`, project_id: 'P2', week_num: week,
   data_date: week === 57 ? '2026-10-18' : '2026-10-11', dashboard_title: 'Weekly dashboard',
   is_approved: true, design_id: 'test-design', structure_version: '1',
-  structure_plan: { pages: [{ page_id: 'summary', title: 'Summary', widgets: (week === 57 ? [...widgets, exceptionRegister] : olderWidgets).map((widget, index) => ({
+  structure_plan: { pages: [{ page_id: 'summary', title: 'Summary', widgets: (week === 57 ? [...widgets, exceptionRegister, paymentRegister] : olderWidgets).map((widget, index) => ({
     widget_id: widget.widget_id, display_order: index, grid: { column_span: 12 },
   })) }] },
 }))
@@ -110,7 +121,7 @@ test('weekly dashboard renders populated and missing values across widget payloa
     }
     if (table === 'dbp6_0008_dashboard_widgets') {
       const week = url.searchParams.get('report_id') === 'eq.r57' ? 57 : 56
-      data = (week === 57 ? [...widgets, exceptionRegister] : olderWidgets).map((ast, index) => ({
+      data = (week === 57 ? [...widgets, exceptionRegister, paymentRegister] : olderWidgets).map((ast, index) => ({
         widget_id: ast.widget_id, report_id: `r${week}`, structure_id: `s${week}`, project_id: 'P2',
         widget_type: ast.type, widget_title: ast.title, widget_ast: JSON.stringify(ast),
         widget_record_id: `w${week}-${index}`, widget_order: index, page_id: 'summary', data_status: 'partial',
@@ -146,6 +157,16 @@ test('weekly dashboard renders populated and missing values across widget payloa
   await expect(engineering.getByText('Under review over 14 days')).toHaveCount(0)
   await expect(engineering.getByText('Status C not resubmitted over 14 days', { exact: true })).toHaveCount(0)
   await expect(engineering.getByRole('cell', { name: 'All Disciplines' })).toBeVisible()
+
+  const payments = page.getByRole('region', { name: 'Payment Status', exact: true })
+  const sortPayments = payments.getByLabel('Sort payments by date')
+  const paymentReferences = payments.locator('tbody tr > td:first-child')
+  await expect(sortPayments).toHaveValue('desc')
+  await expect(paymentReferences).toHaveText(['IPC-NEW', 'IPC-OLD', 'IPC-UNDATED'])
+  await sortPayments.selectOption({ label: 'Oldest first' })
+  await expect(paymentReferences).toHaveText(['IPC-OLD', 'IPC-NEW', 'IPC-UNDATED'])
+  await sortPayments.selectOption({ label: 'Newest first' })
+  await expect(paymentReferences).toHaveText(['IPC-NEW', 'IPC-OLD', 'IPC-UNDATED'])
 
   await page.getByLabel('Select reporting week').selectOption('s56')
   await expect(phase.getByRole('cell', { name: 'Construction' })).toBeVisible()
