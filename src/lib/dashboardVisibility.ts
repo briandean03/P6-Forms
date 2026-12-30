@@ -1,5 +1,5 @@
 // Presentation policy applies to all reporting weeks, without deleting source data.
-const hiddenWidgets = new Set(['WGT-011', 'WGT-012', 'WGT-036', 'WGT-037'])
+const hiddenWidgets = new Set(['WGT-011', 'WGT-012', 'WGT-027', 'WGT-036', 'WGT-037'])
 export const isDashboardWidgetVisible = (id: string | null | undefined) => !hiddenWidgets.has(id ?? '')
 
 export function visibleDashboardRegions<T extends { widget_ids: string[] }>(regions: T[]): T[] {

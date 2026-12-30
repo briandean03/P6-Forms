@@ -4020,7 +4020,6 @@ function EngineeringQAPage({ page, pageIdx, pageWidgets }: EngineeringPageProps)
   const wgt024 = w('WGT-024')   // Eng Status Distribution — PRQ            — donut_chart
   const wgt025 = w('WGT-025')   // Eng Status Counts by Type & Discipline   — hierarchical_table
   const wgt026 = w('WGT-026')   // Eng Submissions — Last 4 Weeks           — line_chart
-  const wgt027 = w('WGT-027')   // QA/QC Status Counts by Discipline & Type — stacked_bar_chart
   const wgt028 = w('WGT-028')   // QA/QC Document Status Summary            — kpi_group
   const wgt029 = w('WGT-029')   // Material Submission Exceptions            — exception_table
   const wgt030 = w('WGT-030')   // QA/QC Open Exceptions                    — exception_table
@@ -4163,11 +4162,7 @@ function EngineeringQAPage({ page, pageIdx, pageWidgets }: EngineeringPageProps)
         {/* ── ROW 3: Eng Status Counts by Type & Discipline (full-width) ───── */}
         <TableCard widget={wgt025} />
 
-        {/* ── ROW 4: Last 4-week submissions trend (left) + QA/QC stacked bar (right) */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <WidgetCard widget={wgt026} height={240} />
-          <WidgetCard widget={wgt027} height={240} />
-        </div>
+        <WidgetCard widget={wgt026} height={240} />
 
         {/* ── ROW 5: QA/QC Document Status Summary (left half) ─────────────── */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
