@@ -3840,7 +3840,6 @@ type SchedulePageProps = {
 
 function ScheduleIntelligencePage({ page, pageIdx, pageWidgets }: SchedulePageProps) {
   const w = (id: string) => pageWidgets.find(x => x.widget_id === id)
-  const wgt015 = w('WGT-015')   // Forecast Completion and Project Delay   — kpi_group
   const wgt016 = w('WGT-016')   // Critical and Longest-Path Summary       — kpi_group
   const wgt017 = w('WGT-017')   // Driving Activities                      — data_table
   const wgt018 = w('WGT-018')   // Key Milestones — Planned vs Forecast    — milestone_table
@@ -3942,11 +3941,7 @@ function ScheduleIntelligencePage({ page, pageIdx, pageWidgets }: SchedulePagePr
       {/* ── Body ─────────────────────────────────────────────────────────────── */}
       <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-        {/* ── ROW 1: Forecast Completion (left) + Critical Path Summary (right) */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <KpiCard widget={wgt015} />
-          <KpiCard widget={wgt016} />
-        </div>
+        <KpiCard widget={wgt016} />
 
         {/* ── ROW 2: Driving Activities table (full-width) ──────────────────── */}
         <TableCard widget={wgt017} />
