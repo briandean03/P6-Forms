@@ -22,8 +22,7 @@ type CountTotals = {
   exception_count?: number;
   total_open_count?: number;
   within_threshold_count?: number;
-  open_items_count?: number;
-  overdue_items_count?: number;
+  oldest_age_days?: number;
 };
 type AgingBand = { key: string; label: string; minimum_inclusive: number; maximum_inclusive?: number | null };
 type SortOption = { field: "overdue_days" | "discipline" | "document_reference"; label: string; direction: "desc" | "asc" };
@@ -33,6 +32,7 @@ type RegisterOptions = {
   sorting?: { default_field?: string; default_direction?: string; options?: SortOption[] };
   pagination?: { enabled?: boolean; page_size?: number; page_size_options?: number[] };
   issue_card?: { missing_value_display?: string };
+  summary?: { metrics?: { key: string; label: string; unit?: string }[] };
 };
 
 const emptyFilters = { type: "", discipline: "", status: "", aging: "", search: "" };
@@ -57,10 +57,9 @@ function compareIssues(a: Issue, b: Issue, { field, direction }: SortOption) {
   return direction === "desc" ? -order : order;
 }
 
-export function QAQCExceptionRegister({ theme, ast, totalsFromDiscipline, reportWeek, dataDate }: {
+export function QAQCExceptionRegister({ theme, ast, reportWeek, dataDate }: {
   theme: ThemeTokens;
   ast: WidgetAst;
-  totalsFromDiscipline?: CountTotals;
   reportWeek?: number | null;
   dataDate?: string;
 }) {
@@ -78,8 +77,7 @@ export function QAQCExceptionRegister({ theme, ast, totalsFromDiscipline, report
   const [pageSize, setPageSize] = useState(options?.pagination?.page_size || 10);
 
   const overdue = totals?.exception_count ?? rows.length;
-  const matchingTotals = totalsFromDiscipline?.overdue_items_count === overdue ? totalsFromDiscipline : undefined;
-  const totalOpen = totals?.total_open_count ?? matchingTotals?.open_items_count;
+  const totalOpen = totals?.total_open_count;
   const withinThreshold = totals?.within_threshold_count ?? (numeric(totalOpen) && totalOpen >= overdue ? totalOpen - overdue : undefined);
   const types = Array.from(new Set(rows.flatMap(row => row.document_type ? [row.document_type] : [])));
   const disciplines = Array.from(new Set(rows.flatMap(row => row.discipline ? [row.discipline] : [])));
@@ -123,10 +121,14 @@ export function QAQCExceptionRegister({ theme, ast, totalsFromDiscipline, report
       ))}
     </div>
   );
+  const oldestMetric = options?.summary?.metrics?.find(metric => metric.key === "oldest_age_days");
+  const oldestAge = totals?.oldest_age_days ?? rows.reduce<number | undefined>((oldest, row) =>
+    numeric(row.age_days) ? Math.max(oldest ?? row.age_days, row.age_days) : oldest, undefined);
   const summary = [
     { label: "Total open", value: totalOpen },
     { label: "Overdue exceptions", value: overdue, color: critical, highlight: true },
     { label: "Within threshold", value: withinThreshold, color: positive },
+    ...(oldestMetric ? [{ label: oldestMetric.label, value: oldestAge, unit: oldestMetric.unit }] : []),
   ].filter(metric => numeric(metric.value));
 
   return (
@@ -136,7 +138,7 @@ export function QAQCExceptionRegister({ theme, ast, totalsFromDiscipline, report
         {summary.map(metric => (
           <div key={metric.label} className="rounded-xl border px-3 py-2" style={{ borderColor: metric.highlight ? critical : border, background: metric.highlight ? theme.colors.negative_bg ?? "#FBF4F1" : primary }}>
             <dt className="text-sm" style={{ color: muted }}>{metric.label}</dt>
-            <dd className="mt-1 text-2xl font-semibold tabular-nums" style={{ color: metric.color }}>{metric.value}</dd>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums" style={{ color: metric.color }}>{metric.value}{"unit" in metric && metric.unit ? ` ${metric.unit}` : ""}</dd>
           </div>
         ))}
       </dl>

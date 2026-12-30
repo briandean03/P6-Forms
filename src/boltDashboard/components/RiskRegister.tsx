@@ -5,7 +5,9 @@ import { StatusBadge } from './widgetPrimitives';
 import { formatReportNarrative } from '@/lib/reportPrecision';
 
 type Finding = Record<string, unknown>;
-type CategoryCard = { key: string; label: string };
+type CategoryCard = { key: string; label: string; semantic_color_token?: string };
+type SortKey = keyof typeof SORTS;
+const riskDateFormat = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const CATEGORY_KEYS: Record<string, string> = {
   confirmed_existing_issue: 'existing_issues',
   emerging_future_risk: 'emerging_risks',
@@ -43,8 +45,6 @@ function compareFindings(a: Finding, b: Finding, sort: string) {
 }
 
 export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAst }) {
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const content = ast.content ?? {};
   const rows: Finding[] = Array.isArray(content.rows) ? content.rows : [];
   const summary = content.summary as Finding | undefined;
@@ -52,8 +52,19 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
   const layout = renderOptions?.risk_register as {
     summary?: { category_cards?: CategoryCard[] };
     expanded_details?: { fields?: string[] };
+    sorting?: { options?: string[]; default?: string };
   } | undefined;
-  const categories = layout?.summary?.category_cards ?? [{ key: 'all', label: 'All findings' }];
+  const configuredSorts = layout?.sorting?.options?.filter((option): option is SortKey => Object.prototype.hasOwnProperty.call(SORTS, option));
+  const sortOptions = configuredSorts?.length ? configuredSorts : Object.keys(SORTS) as SortKey[];
+  const defaultFilters = { ...EMPTY_FILTERS, sort: sortOptions.find(option => option === layout?.sorting?.default) ?? sortOptions[0] };
+  const [filters, setFilters] = useState(defaultFilters);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const qualification = ast.data_qualification as Finding | undefined;
+  const rawDate = text(qualification?.datadate);
+  const date = rawDate ? new Date(rawDate) : undefined;
+  const reportContext = [text(qualification?.reporting_week) && `Week ${text(qualification?.reporting_week)}`,
+    date && !Number.isNaN(date.getTime()) ? riskDateFormat.format(date) : ""].filter(Boolean).join(" · ");
+  const categories: CategoryCard[] = layout?.summary?.category_cards ?? [{ key: 'all', label: 'All findings' }];
   const detailFields = (layout?.expanded_details?.fields ?? Object.keys(DETAIL_LABELS)).filter(key => key in DETAIL_LABELS);
   const counts = summary?.category_counts as Record<string, number> | undefined;
   const domains = [...new Map(rows.map(row => [domainKey(row), text(row.domain)])).entries()].filter(([key]) => key);
@@ -74,16 +85,17 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: muted }}>
+        {reportContext && <span>{reportContext}</span>}
         {typeof summary?.total_assessed === 'number' && <span>{rows.length} selected of {summary.total_assessed} assessed</span>}
         {text(summary?.assessment_status) && <span>Assessment: {label(text(summary?.assessment_status))}</span>}
         {text(summary?.overall_risk_status) && <span>Overall risk: {label(text(summary?.overall_risk_status))}</span>}
       </div>
       <div className="flex flex-wrap gap-2" aria-label="Finding category">
-        {categories.map(({ key, label: caption }) => (
+        {categories.map(({ key, label: caption, semantic_color_token: token }) => (
           <button key={key} type="button" className={controlClass} aria-pressed={filters.category === key}
             style={{ background: filters.category === key ? theme.colors.alert_info_bg ?? '#E7E3FA' : undefined }}
             onClick={() => change('category', key)}>
-            {caption} <strong>{key === 'all' ? rows.length : counts?.[key] ?? rows.filter(row => categoryKey(row) === key).length}</strong>
+            {caption} <strong style={{ color: token ? theme.colors[token] ?? theme.colors[`semantic_${token}`] : undefined }}>{key === 'all' ? rows.length : counts?.[key] ?? rows.filter(row => categoryKey(row) === key).length}</strong>
           </button>
         ))}
       </div>
@@ -107,10 +119,10 @@ export function RiskRegister({ theme, ast }: { theme: ThemeTokens; ast: WidgetAs
         </label>
         <label className="flex flex-col gap-1 text-xs">Sort by
           <select className={controlClass} value={filters.sort} onChange={event => change('sort', event.target.value)}>
-            {Object.entries(SORTS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            {sortOptions.map(key => <option key={key} value={key}>{SORTS[key]}</option>)}
           </select>
         </label>
-        <button type="button" className={controlClass} onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</button>
+        <button type="button" className={controlClass} onClick={() => setFilters(defaultFilters)}>Clear filters</button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs" role="status" style={{ color: muted }}>{findings.length} of {rows.length} findings shown</p>

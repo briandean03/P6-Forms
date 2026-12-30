@@ -81,7 +81,7 @@ const exceptionRegister = {
       discipline: 'CIV', status_label: 'Open', revision: 0, age_days: 18, overdue_days: 4, open_date: '2026-09-30',
       response_date: null, date_issued_to_contractor: null,
     }],
-    totals: { exception_count: 1 },
+    totals: { exception_count: 1, total_open_count: 8 },
   },
 }
 const structures = [57, 56].map(week => ({
@@ -121,14 +121,14 @@ test('weekly dashboard renders populated and missing values across widget payloa
 
   await page.goto(`/?view=app&project=${project.dgt_dbp6bd00projectdataid}&schema=other_project&tab=online_weekly_dashboard`)
   const phase = page.getByRole('region', { name: 'Progress by Phase' })
-  await expect(phase.locator('tbody tr > td:first-child')).toHaveText(['GN', 'EN', 'CN', 'HO', 'AUH', 'FTC', 'ML'], { timeout: 30_000 })
+  await expect(phase.locator('tbody tr > td:first-child')).toHaveText(['General', 'Engineering', 'CN', 'HO', 'AUH', 'FTC', 'ML'], { timeout: 30_000 })
   await expect(phase.getByRole('row', { name: /AUH/ }).getByRole('cell')).toHaveText(['AUH', '25.12', '—'])
   const quality = page.getByRole('region', { name: 'QA/QC Discipline Breakdown' })
   await expect(quality).toHaveCount(0)
   const exceptions = page.getByRole('region', { name: 'QA/QC Open Items and Overdue Exceptions' })
   await expect(exceptions).toHaveClass(/md:col-span-12/)
-  await expect(exceptions.getByText('Total open', { exact: true }).locator('..')).toContainText('11')
-  await expect(exceptions.getByText('Within threshold', { exact: true }).locator('..')).toContainText('10')
+  await expect(exceptions.getByText('Total open', { exact: true }).locator('..')).toContainText('8')
+  await expect(exceptions.getByText('Within threshold', { exact: true }).locator('..')).toContainText('7')
   await expect(exceptions.getByRole('article')).toContainText('NCR-001')
   await expect(exceptions.getByRole('article')).toContainText('4 days overdue')
   await expect(exceptions.getByRole('article').getByText('Not recorded', { exact: true })).toHaveCount(2)

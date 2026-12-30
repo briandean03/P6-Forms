@@ -1792,8 +1792,7 @@ export function WidgetRenderer({
       body = widget.widget_id === "WGT-021" && (ast.render_options as Rec | undefined)?.layout === "risk_register" ? (
         <RiskRegister key={widget.report_id} theme={theme} ast={ast} />
       ) : widget.widget_id === "WGT-028" && (ast.render_options as Rec | undefined)?.qaqc_exception_register?.enabled ? (
-        <QAQCExceptionRegister key={widget.report_id} theme={theme} ast={ast} reportWeek={reportWeek} dataDate={dataDate}
-          totalsFromDiscipline={(allWidgets?.find(w => w.widget_id === "WGT-029" && w.report_id === widget.report_id)?.widget_ast.content as Rec | undefined)?.totals} />
+        <QAQCExceptionRegister key={widget.report_id} theme={theme} ast={ast} reportWeek={reportWeek} dataDate={dataDate} />
       ) : widget.widget_id === "WGT-028" ? (
         <div className="bolt-scroll-host print-collapse max-h-80 overflow-auto" tabIndex={0} role="region" aria-label="QA/QC exception list">
           <ExceptionTable theme={theme} ast={ast} />
