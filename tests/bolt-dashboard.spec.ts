@@ -161,6 +161,7 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
           time_axis: { start: '2026-01-01', end: '2026-12-31' },
           data: [
             { row_id: 'ST', trade_code: 'ST', trade_name: 'Structural Works', trade_label: 'ST', planned_start: '2026-01-01', planned_finish: '2026-12-31' },
+            { row_id: 'MS', trade_code: 'MS', trade_name: 'Blockwork', planned_start: '2026-01-01', planned_finish: '2026-12-31' },
             { row_id: 'unassigned', trade_code: 'UNASSIGNED', planned_start: '2026-01-01', planned_finish: '2026-12-31' },
           ],
         } } as typeof widgets[number])
@@ -174,14 +175,19 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
         } } as typeof widgets[number])
         widgets.push({ widget_id: 'WGT-020', widget_type: 'data_table', widget_title: 'Trade progress by level', content: {
           columns: [{ key: 'activity_name', label: 'Activity' }, { key: 'dgt_area_type', label: 'Area Type' }, { key: 'area_type_name', label: 'Area Type Name' }, { key: 'location', label: 'Location Name' }, { key: 'level:L1', label: 'Level 1', data_type: 'percentage', value_source: 'progress_by_level', level_code: 'L1' }],
-          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'TW', dgt_area_type: 'TW', area_type_name: 'Legacy area name', location_name: 'Tower, Annex', trade_label: 'Blockwork', progress_by_level: { L1: { planned_percent: 60, actual_percent: 45, source_activity_ids: ['BLOCK-1'] }, L2: { planned_percent: 0, actual_percent: 0, source_activity_ids: ['BLOCK-2'] } } }],
+          rows: [{ row_id: 'single', activity_name: 'Single-floor lift installation', trade_label: 'Conveying', progress_by_level: { L1: { planned_percent: 100, actual_percent: 0 } } }, { row_id: 'all', activity_name: 'Project-wide activity', trade_label: 'General', progress_by_level: { All: { planned_percent: 50, actual_percent: 0 } } }, { row_id: 'a', activity_name: 'Install blockwork', area_type: 'TW', dgt_area_type: 'TW', area_type_name: 'Legacy area name', location_name: 'Tower, Annex', trade_label: 'Blockwork', trade_code: 'MS', trade_display_order: 1, progress_by_level: { L1: { planned_percent: 60, actual_percent: 45, source_activity_ids: ['BLOCK-1'] }, L2: { planned_percent: 0, actual_percent: 0, source_activity_ids: ['BLOCK-2'] } } }],
         } } as typeof widgets[number])
         const areaMatrix = widgets.find(widget => widget.widget_id === 'WGT-020')!.content as {
           rows: Record<string, unknown>[]
         }
         areaMatrix.rows.push({
-          row_id: 'unmapped-location', activity_name: 'Unmapped location activity', trade_label: 'Blockwork',
+          row_id: 'unmapped-location', activity_name: 'Unmapped location activity', trade_label: 'Blockwork', trade_code: 'MS',
           location_name: null, area_type: 'S2', dgt_area_type: 'S2',
+          progress_by_level: { L1: { actual_percent: 1 }, L2: { actual_percent: 1 } },
+        })
+        areaMatrix.rows.push({
+          row_id: 'structural', activity_name: 'Formwork installation', trade_code: 'ST',
+          trade_label: 'Structural Works', trade_display_order: 2,
           progress_by_level: { L1: { actual_percent: 1 }, L2: { actual_percent: 1 } },
         })
         for (const id of ['WGT-006', 'WGT-034', 'WGT-035', 'WGT-045', 'WGT-047']) widgets.push({ widget_id: id, widget_type: 'kpi_group', widget_title: `Hidden ${id}`, content: {} } as typeof widgets[number])
@@ -270,6 +276,10 @@ for (const mode of ['ready', 'empty', 'denied', 'matrix'] as const) test(`Bolt d
     await expect(lookahead.getByRole('row').filter({ hasText: 'Upcoming work' }).getByRole('cell')).toHaveText(['A1', 'Upcoming work', 'L03', 'Podium'])
     const tradeMatrix = page.getByRole('region', { name: 'Trade progress by level' })
     await expect(tradeMatrix.getByRole('columnheader', { name: 'Area Type', exact: true })).toHaveCount(1)
+    await expect(tradeMatrix.locator('tbody tr td[colspan]')).toHaveText(['Structural Works', 'Blockwork'])
+    const blockworkRows = tradeMatrix.getByRole('row').filter({ hasText: /Install blockwork|Unmapped location activity/ })
+    await expect(blockworkRows.nth(0)).toContainText('Install blockwork')
+    await expect(blockworkRows.nth(1)).toContainText('Unmapped location activity')
     const blockwork = tradeMatrix.getByRole('row').filter({ hasText: 'Install blockwork' })
     await expect(blockwork.getByRole('cell', { name: 'TW', exact: true })).toHaveCount(0)
     await expect(tradeMatrix.getByRole('columnheader', { name: 'Area Type Name', exact: true })).toHaveCount(0)

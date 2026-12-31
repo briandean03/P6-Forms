@@ -1865,7 +1865,7 @@ export function WidgetRenderer({
       // progress_by_level[level_code] map; flatten it into the level:<code>
       // cells the generic table expects. A planned/actual toggle picks which
       // percentage each level cell shows. Activities are grouped under bold
-      // trade-name header rows, ordered by the feed's trade display order.
+      // trade-name header rows, ordered by the same report's WGT-014 trade list.
       const wgt20AreaType = widget.widget_id === "WGT-020" ? areaTypeNames(c) : undefined;
       const wgt20Rows: ChartDatum[] | null =
         widget.widget_id === "WGT-020" && Array.isArray(c.rows) && Array.isArray(c.columns)
@@ -1888,16 +1888,29 @@ export function WidgetRenderer({
                 }
                 return out;
               };
-              const byTrade = new Map<string, { order: number; label: string; rows: Rec[] }>();
+              const ganttTrades = allWidgets?.find(item =>
+                item.widget_id === "WGT-014" && item.report_id === widget.report_id)?.widget_ast.content?.data;
+              const tradeRanks = new Map<string, number>();
+              if (Array.isArray(ganttTrades)) {
+                ganttTrades.forEach((trade, index) => {
+                  if (!trade || typeof trade !== "object") return;
+                  const code = tradeCodeOf(trade).trim().toUpperCase();
+                  if (code && code !== "UNASSIGNED" && !tradeRanks.has(code)) tradeRanks.set(code, index);
+                });
+              }
+              const byTrade = new Map<string, { rank: number; order: number; label: string; rows: Rec[] }>();
               (c.rows as Rec[]).filter(repeatsAcrossFloors).forEach((r, i) => {
                 const key = String(r.trade_group_key ?? r.trade_code ?? r.trade_label ?? "unclassified");
                 const label = String(r.trade_label ?? r.trade_name ?? key);
-                const order = typeof r.trade_display_order === "number" ? (r.trade_display_order as number) : 9999;
-                if (!byTrade.has(key)) byTrade.set(key, { order, label, rows: [] });
+                const code = String(r.trade_code ?? key.replace(/^CODE:/i, "")).trim().toUpperCase();
+                const rank = tradeRanks.get(code) ?? Number.MAX_SAFE_INTEGER;
+                const order = typeof r.trade_display_order === "number" ? r.trade_display_order : 9999;
+                if (!byTrade.has(key)) byTrade.set(key, { rank, order, label, rows: [] });
                 byTrade.get(key)!.rows.push(flatten(r, i));
               });
               const out: Rec[] = [];
-              for (const [key, group] of [...byTrade.entries()].sort((a, b) => a[1].order - b[1].order)) {
+              const orderedTrades = [...byTrade.entries()].sort(([, a], [, b]) => a.rank - b.rank || a.order - b.order);
+              for (const [key, group] of orderedTrades) {
                 out.push({ __group: true, __label: group.label, row_id: `trade-group:${key}` });
                 out.push(...group.rows);
               }
@@ -2051,7 +2064,7 @@ export function WidgetRenderer({
   );
 }
 
-import { kpiNameOf } from "@/boltDashboard/utils/storedSelection";
+import { kpiNameOf, tradeCodeOf } from "@/boltDashboard/utils/storedSelection";
 
 
 function PhotoGallery({ theme, c }: { theme: ThemeTokens; c: Rec }) {
